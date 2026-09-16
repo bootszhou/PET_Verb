@@ -1,0 +1,6 @@
+node_modules/
+dist/
+dev-dist/
+smoke-*.png
+*.local
+.DS_Store

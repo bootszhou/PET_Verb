@@ -1,0 +1,116 @@
+@import "tailwindcss";
+
+@theme {
+  /* 马卡龙 / 糖果色设计系统 */
+  --color-cream: #fff9f0;
+  --color-ink: #4a3f55;
+  --color-ink-soft: #8b7f9a;
+
+  --color-candy: #ff8fa3;
+  --color-candy-light: #ffd6de;
+  --color-candy-dark: #f76c8a;
+
+  --color-mint: #95e1d3;
+  --color-mint-light: #d3f3ec;
+
+  --color-sunny: #ffd93d;
+  --color-sunny-light: #fff3c4;
+
+  --color-grape: #b8a9ff;
+  --color-grape-light: #e4deff;
+
+  --color-bubbl: #74c0fc;
+  --color-bubbl-light: #d0ebff;
+
+  --font-round: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold",
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  font-family: var(--font-round);
+  background-color: var(--color-cream);
+  color: var(--color-ink);
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+@layer components {
+  /* 大圆角卡片 */
+  .card {
+    background: #ffffff;
+    border-radius: 1.75rem;
+    border: 3px solid #ffffff;
+    box-shadow: 0 6px 0 rgb(74 63 85 / 0.08);
+  }
+
+  /* 按钮 */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 1.25rem;
+    padding: 0.75rem 1.5rem;
+    font-weight: 700;
+    font-size: 1.05rem;
+    line-height: 1;
+    cursor: pointer;
+    user-select: none;
+    transition: transform 0.08s ease, filter 0.15s ease;
+  }
+  .btn:active {
+    transform: scale(0.94);
+  }
+  .btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    transform: none;
+  }
+  .btn-candy {
+    background: var(--color-candy);
+    color: #fff;
+    box-shadow: 0 4px 0 var(--color-candy-dark);
+  }
+  .btn-mint {
+    background: var(--color-mint);
+    color: var(--color-ink);
+    box-shadow: 0 4px 0 #6fc7b7;
+  }
+  .btn-sunny {
+    background: var(--color-sunny);
+    color: var(--color-ink);
+    box-shadow: 0 4px 0 #e6b800;
+  }
+  .btn-grape {
+    background: var(--color-grape);
+    color: #fff;
+    box-shadow: 0 4px 0 #9a86f0;
+  }
+  .btn-ghost {
+    background: #fff;
+    color: var(--color-ink);
+    border: 3px solid var(--color-candy-light);
+  }
+
+  /* 标题 */
+  .title-lg {
+    font-size: 1.5rem;
+    font-weight: 800;
+  }
+  .title-md {
+    font-size: 1.15rem;
+    font-weight: 700;
+  }
+
+  /* 音标 */
+  .phonetic {
+    color: var(--color-ink-soft);
+    font-family: "Lucida Sans Unicode", "Arial Unicode MS", sans-serif;
+  }
+}
