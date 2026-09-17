@@ -1,8 +1,9 @@
-// 冒烟测试：用 Edge 无头浏览器验证各页面可渲染、无控制台错误
+// 冒烟测试：用无头浏览器验证各页面可渲染、无控制台错误
 import puppeteer from 'puppeteer-core'
+import { resolveBrowser } from './browser.mjs'
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:4173'
-const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
+const browserOpt = resolveBrowser()
 
 const routes = [
   { path: '/', name: '首页', expect: '今日任务' },
@@ -15,8 +16,8 @@ const routes = [
 ]
 
 const browser = await puppeteer.launch({
-  executablePath: EDGE,
-  headless: 'new',
+  executablePath: browserOpt.executablePath,
+  headless: browserOpt.headless,
   args: ['--mute-audio', '--window-size=414,896'],
 })
 const page = await browser.newPage()

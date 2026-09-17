@@ -1,12 +1,26 @@
-// 核心学习流程 E2E：主题学习 → 答"认识" → 金币/进度增加 → 复习列表出现单词
+// 核心学习流程 E2E：主题学习 4 选 1 → 选对金币/进度增加 → 选错进入今日复习
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
+import { resolveBrowser } from './browser.mjs'
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:4173'
-const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
+const browserOpt = resolveBrowser()
+
+// 英文 → 词义 映射（App 首次导入与测试读的是同一份 public/vocab.json，数据一致）
+const here = dirname(fileURLToPath(import.meta.url))
+const raw = JSON.parse(readFileSync(join(here, '../public/vocab.json'), 'utf8'))
+const meaningOf = new Map()
+for (const cat of raw) {
+  for (const e of cat.entries) {
+    if (!meaningOf.has(e.word)) meaningOf.set(e.word, e.meaning.trim())
+  }
+}
 
 const browser = await puppeteer.launch({
-  executablePath: EDGE,
-  headless: 'new',
+  executablePath: browserOpt.executablePath,
+  headless: browserOpt.headless,
   args: ['--mute-audio', '--window-size=414,896'],
 })
 const page = await browser.newPage()
@@ -26,6 +40,40 @@ async function clickButton(text) {
     return false
   }, text)
 }
+// 读取当前题干单词
+async function currentWord() {
+  return page.evaluate(
+    () => document.querySelector('[data-testid="learn-word"]')?.textContent?.trim() ?? '',
+  )
+}
+// 点击与正确词义精确匹配的选项（trim 后全等，避免"包"误配"书包"）
+async function clickCorrect() {
+  const meaning = meaningOf.get(await currentWord())
+  if (!meaning) return false
+  return page.evaluate((m) => {
+    const opts = [...document.querySelectorAll('[data-testid="learn-option"]')]
+    const b = opts.find((x) => x.textContent.trim() === m)
+    if (b) {
+      b.click()
+      return true
+    }
+    return false
+  }, meaning)
+}
+// 故意点击一个错误选项（词义与正确答案不同）
+async function clickWrong() {
+  const meaning = meaningOf.get(await currentWord())
+  if (!meaning) return false
+  return page.evaluate((m) => {
+    const opts = [...document.querySelectorAll('[data-testid="learn-option"]')]
+    const others = opts.filter((x) => x.textContent.trim() !== m)
+    if (others.length) {
+      others[0].click()
+      return true
+    }
+    return false
+  }, meaning)
+}
 let pass = 0
 let fail = 0
 function check(name, ok) {
@@ -38,49 +86,52 @@ function check(name, ok) {
   }
 }
 
+const THEME_URL = `${BASE}/#/learn/%E6%9C%8D%E8%A3%85%E5%92%8C%E9%85%8D%E9%A5%B0`
+
 // 1. 打开首页等待加载
 await page.goto(BASE + '/#/topics', { waitUntil: 'networkidle0' })
 await sleep(2500)
 const hasTopics = await page.evaluate(() => document.body.innerText.includes('服装和配饰'))
 check('主题列表加载（23 个主题）', hasTopics)
 
-// 2. 进入第一个主题学习
+// 2. 进入第一个主题学习（应为 4 选 1 出题）
 await page.click('a[href="#/learn/%E6%9C%8D%E8%A3%85%E5%92%8C%E9%85%8D%E9%A5%B0"]')
 await sleep(1500)
-check('闪卡学习页打开', await page.evaluate(() => document.body.innerText.includes('认识')))
+const optionCount = await page.evaluate(
+  () => document.querySelectorAll('[data-testid="learn-option"]').length,
+)
+check('学习页以 4 选 1 出题', optionCount === 4)
 
-// 3. 翻开卡片查看释义
-const cardTextBefore = await page.evaluate(() => document.body.innerText)
-await page.click('.card').catch(() => {})
-await sleep(800)
-
-// 4. 连续答 3 题"认识"
+// 3. 连续 3 词选对
 for (let i = 0; i < 3; i++) {
-  await clickButton('😎 认识')
+  check(`第 ${i + 1} 词选对`, await clickCorrect())
+  await sleep(500)
+  await clickButton('下一词')
   await sleep(700)
 }
 
-// 5. 验证金币与进度（回到首页）
+// 4. 验证金币与进度（回到首页）
 await page.goto(BASE + '/#/', { waitUntil: 'networkidle0' })
 await sleep(2000)
 const homeText = await page.evaluate(() => document.body.innerText)
 check('今日任务已记录新学 3 词', homeText.includes('新学 3/10'))
 check('金币增加 (>=6)', /🪙\s*[6-9]|🪙\s*\d{2,}/.test(homeText))
 
-// 6. 复习页：错题本为空、今日复习应包含刚学的词（答错时 next=10min；答对 next=1天）
-// 答对的词 1 天后才到期，所以今日复习应为空——验证"答错入错题本"路径
-await page.goto(BASE + '/#/learn/%E6%9C%8D%E8%A3%85%E5%92%8C%E9%85%8D%E9%A5%B0', { waitUntil: 'networkidle0' })
+// 5. 答错路径：再次进入主题，前 3 张是未学过的新词（答对的词明日才到期，排序靠后），故意选错
+await page.goto(THEME_URL, { waitUntil: 'networkidle0' })
 await sleep(1500)
-// 点 3 次"不认识"
 for (let i = 0; i < 3; i++) {
-  await clickButton('🤔 不认识')
+  check(`第 ${i + 1} 词选错`, await clickWrong())
+  await sleep(500)
+  await clickButton('下一词')
   await sleep(700)
 }
+
+// 6. 复习页：答错的词立即到期，应进入今日复习
 await page.goto(BASE + '/#/review', { waitUntil: 'networkidle0' })
 await sleep(2000)
 const reviewText = await page.evaluate(() => document.body.innerText)
 check('错题本收录了答错的词', reviewText.includes('今日复习') && !reviewText.includes('还没有错题'))
-// 答错的词立即到期：今日复习标签的数字应 > 0，且列表里能点开单词
 const dueOpened = await page.evaluate(() => {
   const tabs = [...document.querySelectorAll('button')]
   const dueTab = tabs.find((b) => b.textContent.includes('今日复习'))
