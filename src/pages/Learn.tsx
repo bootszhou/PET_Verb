@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import FlashCard from '../components/FlashCard'
 import CoinBurst from '../components/CoinBurst'
 import Mascot from '../components/Mascot'
+import { buildLearnQuestions } from '../services/quizEngine'
 import { useVocabStore } from '../stores/vocabStore'
 import { useTaskStore } from '../stores/taskStore'
 import { useUserStore } from '../stores/userStore'
@@ -15,6 +15,7 @@ type Phase = 'study' | 'done'
 export default function Learn() {
   const { category = '' } = useParams()
   const navigate = useNavigate()
+  const words = useVocabStore((s) => s.words)
   const wordsOfCategory = useVocabStore((s) => s.wordsOfCategory)
   const progressOf = useVocabStore((s) => s.progressOf)
   const mark = useVocabStore((s) => s.mark)
@@ -35,14 +36,18 @@ export default function Learn() {
     return [...list].sort((a, b) => rank(a) - rank(b))
   }, [wordsOfCategory, progressOf, category])
 
+  // 整轮题目一次生成：每词 4 个词义选项（3 个同主题干扰项）
+  const questions = useMemo(() => buildLearnQuestions(deck, words), [deck, words])
+
   const [index, setIndex] = useState(0)
-  const [flipped, setFlipped] = useState(false)
   const [phase, setPhase] = useState<Phase>('study')
+  const [picked, setPicked] = useState<number | null>(null)
   const [knownCount, setKnownCount] = useState(0)
   const [burst, setBurst] = useState(0)
   const coinsRef = useRef(0)
 
-  const word = deck[index]
+  const question = questions[index]
+  const word = question?.word
   const fav = word ? (progressOf(word.id)?.favorite ?? false) : false
 
   if (deck.length === 0) {
@@ -55,8 +60,10 @@ export default function Learn() {
     )
   }
 
-  async function answer(known: boolean) {
-    if (!word) return
+  async function pick(i: number) {
+    if (!word || picked !== null) return
+    setPicked(i)
+    const known = i === question.correctIndex
     await mark(word.id, known)
     void addLearn(1)
     if (known) {
@@ -65,11 +72,14 @@ export default function Learn() {
       setBurst((b) => b + 1)
       void addCoins(2)
     }
-    if (index + 1 >= deck.length) {
+  }
+
+  function next() {
+    if (index + 1 >= questions.length) {
       setPhase('done')
     } else {
       setIndex((i) => i + 1)
-      setFlipped(false)
+      setPicked(null)
     }
   }
 
@@ -81,8 +91,8 @@ export default function Learn() {
         <div className="title-lg">完成「{decodeURIComponent(category)}」学习 🎉</div>
         <div className="card flex w-full max-w-xs flex-col gap-2 p-5 text-left text-sm font-semibold">
           <div>🃏 本轮卡片：{deck.length} 张</div>
-          <div>😎 认识：{knownCount} 个</div>
-          <div>🤔 不认识：{deck.length - knownCount} 个（已加入复习）</div>
+          <div>✅ 答对：{knownCount} 个</div>
+          <div>❌ 答错：{deck.length - knownCount} 个（已加入复习）</div>
           <div>🪙 本轮金币：+{coinsRef.current}</div>
         </div>
         <div className="flex gap-3">
@@ -91,7 +101,7 @@ export default function Learn() {
             className="btn btn-candy"
             onClick={() => {
               setIndex(0)
-              setFlipped(false)
+              setPicked(null)
               setKnownCount(0)
               coinsRef.current = 0
               setPhase('study')
@@ -113,10 +123,10 @@ export default function Learn() {
         <div className="flex-1">
           <div className="font-bold">{decodeURIComponent(category)}</div>
           <div className="flex h-2.5 overflow-hidden rounded-full bg-candy-light">
-            <div className="bg-candy transition-all" style={{ width: `${(index / deck.length) * 100}%` }} />
+            <div className="bg-candy transition-all" style={{ width: `${(index / questions.length) * 100}%` }} />
           </div>
         </div>
-        <div className="text-sm font-extrabold text-ink-soft">{index + 1}/{deck.length}</div>
+        <div className="text-sm font-extrabold text-ink-soft">{index + 1}/{questions.length}</div>
         <button
           className={`btn !px-3 !py-2 text-xl ${fav ? 'btn-candy' : 'btn-ghost'}`}
           onClick={() => word && void toggleFavorite(word.id)}
@@ -126,28 +136,63 @@ export default function Learn() {
         </button>
       </div>
 
-      {/* 闪卡 */}
+      {/* 题干：英文 + 音标 + 发音 */}
       <div className="flex flex-1 flex-col justify-center">
-        {word && <FlashCard key={word.id} word={word} flipped={flipped} onFlip={() => setFlipped((f) => !f)} />}
+        <div className="card mx-auto flex w-full max-w-md flex-col items-center gap-3 p-6 text-center">
+          <div data-testid="learn-word" className="text-4xl font-extrabold tracking-wide">{word?.english}</div>
+          <div className="phonetic text-lg">/{word?.phonetic ?? ''}/</div>
+          <button
+            className="btn btn-sunny mt-2 !px-4 !py-2 text-base"
+            onClick={() => word && speak(word.english)}
+            aria-label="播放发音"
+          >
+            🔊 发音
+          </button>
+          <div className="text-xs text-ink-soft">选出正确的词义</div>
+        </div>
       </div>
 
       {/* 自动发音一次 */}
-      <AutoSpeak text={flipped ? '' : word?.english ?? ''} />
+      <AutoSpeak text={word?.english ?? ''} />
 
-      {/* 操作按钮 */}
+      {/* 选项 */}
       <div className="grid grid-cols-2 gap-3">
-        <button className="btn btn-mint !py-4 text-lg" onClick={() => void answer(true)}>
-          😎 认识
-        </button>
-        <motion.button
-          whileTap={{ x: [0, -6, 6, -4, 0] }}
-          className="btn btn-candy !py-4 text-lg"
-          onClick={() => void answer(false)}
-        >
-          🤔 不认识
-        </motion.button>
+        {question.options.map((opt, i) => {
+          const showRight = picked !== null && i === question.correctIndex
+          const showWrong = picked === i && i !== question.correctIndex
+          return (
+            <motion.button
+              key={opt + i}
+              data-testid="learn-option"
+              whileTap={{ scale: picked === null ? 0.96 : 1 }}
+              onClick={() => void pick(i)}
+              className={`card p-4 text-center text-lg font-bold transition-colors ${
+                showRight
+                  ? '!border-mint !bg-mint-light'
+                  : showWrong
+                    ? '!border-candy !bg-candy-light'
+                    : ''
+              }`}
+            >
+              {opt}
+              {showRight && ' ✓'}
+              {showWrong && ' ✗'}
+            </motion.button>
+          )
+        })}
       </div>
-      <div className="pb-2 text-center text-xs text-ink-soft">点 🔊 听发音 · 点卡片看释义</div>
+
+      {picked !== null && (
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="flex items-center justify-between gap-3">
+          <div className="text-sm font-bold text-ink-soft">
+            {word?.english} = {question.options[question.correctIndex]}
+          </div>
+          <button className="btn btn-candy" onClick={next}>
+            {index + 1 >= questions.length ? '看结果' : '下一词'}
+          </button>
+        </motion.div>
+      )}
+      <div className="pb-2" />
     </div>
   )
 }
