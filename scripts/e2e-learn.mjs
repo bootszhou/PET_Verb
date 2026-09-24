@@ -251,6 +251,13 @@ for (let i = 1; i < 10; i++) {
   await sleep(400)
 }
 // 最后一对成功后组件 setTimeout(onDone, 600) 才切结算页，显式等待避免竞速
+//
+// ⚠️ 已知偶发失败（2026-09-24，待定位）：完整 E2E 约 1/3 运行在此处两项失败
+// （配对完成出现结算 / 配对计入今日测验任务），其余 17 项均通过。
+// 线索：单独复刻配对流程 14/14 全过；循环后加一句 evaluate 诊断即 6/6 全过
+// （额外延迟掩盖问题 → 时序竞态）。怀疑循环中某次点击未落地导致板子停在 9/10、
+// onDone 不触发；也可能只是本测试等待不够稳。定位方法：失败时打印板上
+// 「已配对 x/10」与剩余 en/zh 文本，区分「功能缺陷」与「测试不稳」。
 let matchSettled = false
 try {
   await page.waitForFunction(() => document.body.innerText.includes('全部配对成功'), { timeout: 5000 })
