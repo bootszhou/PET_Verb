@@ -3,17 +3,21 @@ import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import CoinBurst from '../components/CoinBurst'
 import Mascot from '../components/Mascot'
-import { buildQuiz, streakBonus } from '../services/quizEngine'
+import MatchingBoard from '../components/MatchingBoard'
+import { buildMatchRound, buildQuiz, streakBonus } from '../services/quizEngine'
 import { speak } from '../services/speech'
 import { useVocabStore } from '../stores/vocabStore'
 import { useTaskStore } from '../stores/taskStore'
 import { useUserStore } from '../stores/userStore'
-import type { QuizMode, QuizQuestion } from '../types'
+import type { QuizMode, QuizQuestion, Word } from '../types'
 
-const MODES: { id: QuizMode; emoji: string; label: string; desc: string }[] = [
+type Mode = QuizMode | 'match'
+
+const MODES: { id: Mode; emoji: string; label: string; desc: string }[] = [
   { id: 'en2zh', emoji: '🇬🇧', label: '看英文选中文', desc: '读出单词，选对释义' },
   { id: 'zh2en', emoji: '🇨🇳', label: '看中文选英文', desc: '看到中文，选出单词' },
   { id: 'audio2en', emoji: '👂', label: '听发音选单词', desc: '竖起小耳朵听一听' },
+  { id: 'match', emoji: '🔗', label: '中英配对', desc: '10 个单词找到它的意思' },
 ]
 
 type Stage = 'menu' | 'quiz' | 'result'
@@ -27,8 +31,9 @@ export default function Quiz() {
   const setQuizScore = useUserStore((s) => s.setQuizScore)
 
   const [stage, setStage] = useState<Stage>('menu')
-  const [mode, setMode] = useState<QuizMode>('en2zh')
+  const [mode, setMode] = useState<Mode>('en2zh')
   const [questions, setQuestions] = useState<QuizQuestion[]>([])
+  const [matchWords, setMatchWords] = useState<Word[]>([])
   const [qi, setQi] = useState(0)
   const [picked, setPicked] = useState<number | null>(null)
   const [correctCount, setCorrectCount] = useState(0)
@@ -43,7 +48,18 @@ export default function Quiz() {
     return lw.length >= 4 ? lw : words
   }, [words, progress])
 
-  function start(m: QuizMode) {
+  function start(m: Mode) {
+    if (m === 'match') {
+      // 配对模式需 10 个词义唯一的目标词
+      const pool = learnedWords.length >= 10 ? learnedWords : words
+      const mw = buildMatchRound(pool, 10)
+      if (!mw.length) return
+      setMode(m)
+      setMatchWords(mw)
+      setCoins(0)
+      setStage('quiz')
+      return
+    }
     const qs = buildQuiz(learnedWords, m, 10)
     if (!qs.length) return
     setMode(m)
@@ -90,6 +106,19 @@ export default function Quiz() {
     }
   }
 
+  // 配对模式：每对 +5 金币（不发 CoinBurst，避免 10 连发）
+  function handlePair() {
+    setCoins((c) => c + 5)
+    void addCoins(5)
+  }
+
+  // 配对模式完成：必然全对，不写 bestQuizScore（避免满分稀释），计入今日任务
+  function handleMatchDone() {
+    setBurst((b) => b + 1)
+    void setQuizDone()
+    setStage('result')
+  }
+
   if (stage === 'menu') {
     return (
       <div className="flex flex-col gap-4">
@@ -110,6 +139,24 @@ export default function Quiz() {
   }
 
   if (stage === 'result') {
+    if (mode === 'match') {
+      return (
+        <div className="flex h-full flex-col items-center justify-center gap-5 text-center">
+          <CoinBurst trigger={burst} />
+          <Mascot size={96} mood="excited" bubble="全部配对成功，太棒了！" />
+          <div className="title-lg">全部配对成功 🎉</div>
+          <div className="card flex w-full max-w-xs flex-col gap-2 p-5 text-left text-sm font-semibold">
+            <div>🔗 配对 {matchWords.length}/{matchWords.length} 对</div>
+            <div>🪙 获得金币 +{coins}</div>
+            <div className="text-mint">今日测验任务完成 ✓</div>
+          </div>
+          <div className="flex gap-3">
+            <button className="btn btn-ghost" onClick={() => navigate('/')}>回首页</button>
+            <button className="btn btn-candy" onClick={() => setStage('menu')}>再来一轮</button>
+          </div>
+        </div>
+      )
+    }
     const score = Math.round((correctCount / questions.length) * 100)
     return (
       <div className="flex h-full flex-col items-center justify-center gap-5 text-center">
@@ -125,6 +172,22 @@ export default function Quiz() {
         <div className="flex gap-3">
           <button className="btn btn-ghost" onClick={() => navigate('/')}>回首页</button>
           <button className="btn btn-candy" onClick={() => setStage('menu')}>再来一轮</button>
+        </div>
+      </div>
+    )
+  }
+
+  // 配对模式答题页（须在 questions[qi] 取值之前提前返回，此时 questions 为空数组）
+  if (mode === 'match') {
+    return (
+      <div className="flex h-full flex-col gap-4">
+        <CoinBurst trigger={burst} />
+        <div className="flex items-center gap-3">
+          <button className="btn btn-ghost !px-3 !py-2" onClick={() => setStage('menu')}>←</button>
+          <div className="flex-1 font-bold">🔗 中英配对</div>
+        </div>
+        <div className="flex-1 overflow-y-auto pb-2">
+          <MatchingBoard words={matchWords} onPair={handlePair} onDone={handleMatchDone} />
         </div>
       </div>
     )
