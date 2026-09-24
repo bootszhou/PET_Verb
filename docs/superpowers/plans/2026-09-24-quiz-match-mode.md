@@ -14,7 +14,7 @@
 - 主题色令牌（index.css）：`mint/mint-light`（对）、`candy/candy-light`（错）、`sunny/sunny-light`（选中高亮），卡片基类 `card`，按钮基类 `btn`
 - `Quiz.tsx` 现状：`MODES` 数组渲染菜单；`stage: 'menu'|'quiz'|'result'`；`start(m)` 用 `buildQuiz` 出题；`learnedWords` memo（已学 ≥4 用已学否则全词库）；结算 `coins/burst`、`setQuizDone`、`setQuizScore`（Math.max 语义）
 - 配对模式的词池规则不同：已学词 ≥10 用已学，否则全词库（由 Quiz 选池后传入 `buildMatchRound`）
-- 词库 293 组重复词义 —— 目标词必须按词义去重，否则两个相同中文都"正确"，判定歧义
+- 词库 293 组重复词义、75 个同词不同义词形 —— 目标词必须词形（保留词表首条）+ 词义双重去重，否则判定歧义且 E2E 映射失效（质量审查实测：不去重约 61% 的随机板卡死测试）
 - 英文按钮与中文按钮的配对键是同一个 `Word.id`（正确对共享 id）
 - 测试环境：先 `npm run build`，preview 服务 `npm run preview -- --port 4173 --strictPort`（后台），`node scripts/e2e-learn.mjs`；旧 preview 进程可能残留占用 4173，需先 taskkill
 - tsconfig 无 strict；`verbatimModuleSyntax: true` 要求 `import type`
@@ -167,13 +167,21 @@ Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
 
 ```ts
 /**
- * 生成配对局目标词：洗牌后按词义去重选取至多 count 个
- * （词义不唯一会让配对出现两个正确中文，判定歧义）
+ * 生成配对局目标词，双重去重：
+ * 1) 同一词形（不区分大小写）只保留词表顺序的第一个词条——词库有 75 个
+ *    同词不同义词形（fall=落下/秋天、watch=手表/观看），不去重会让板上出现
+ *    两个 "watch"，既困扰孩子，也让「英文→词义」映射无法消歧
+ * 2) 入选词之间词义互不相同——否则两个相同中文都"正确"，判定歧义
  */
 export function buildMatchRound(words: Word[], count = 10): Word[] {
+  const byForm = new Map<string, Word>()
+  for (const w of words) {
+    const form = w.english.trim().toLowerCase()
+    if (!byForm.has(form)) byForm.set(form, w)
+  }
   const picked: Word[] = []
   const seen = new Set<string>()
-  for (const w of shuffle(words)) {
+  for (const w of shuffle([...byForm.values()])) {
     const m = w.meaning.trim()
     if (seen.has(m)) continue
     seen.add(m)
