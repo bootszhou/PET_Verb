@@ -160,7 +160,8 @@ const quizText = await page.evaluate(() => document.body.innerText)
 check('测验出题（出现选项与进度）', quizText.includes('10') && (quizText.includes('✓') || quizText.length > 50))
 
 // 8. 测验页「中英配对」模式：先故意错配验证可重试，再全部配对成功
-await page.goto(BASE + '/#/quiz', { waitUntil: 'networkidle0' })
+// 第 7 步已停在 /#/quiz 答题阶段，再次 goto 相同 URL 是空操作，必须刷新回到测验菜单
+await page.reload({ waitUntil: 'networkidle0' })
 await sleep(1500)
 check('配对模式菜单入口', await clickButton('中英配对'))
 await sleep(1000)
@@ -249,7 +250,16 @@ for (let i = 1; i < 10; i++) {
   await clickZhByMeaning(meaningOf.get(en))
   await sleep(400)
 }
-check('配对完成出现结算', await page.evaluate(() => document.body.innerText.includes('全部配对成功')))
+// 最后一对成功后组件 setTimeout(onDone, 600) 才切结算页，显式等待避免竞速
+let matchSettled = false
+try {
+  await page.waitForFunction(() => document.body.innerText.includes('全部配对成功'), { timeout: 5000 })
+  matchSettled = true
+} catch {
+  matchSettled = false
+}
+check('配对完成出现结算', matchSettled)
+check('配对计入今日测验任务', matchSettled && (await page.evaluate(() => document.body.innerText.includes('今日测验任务完成'))))
 
 if (errors.length) {
   console.log('\n页面错误:')
