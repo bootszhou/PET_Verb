@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import type { Word } from '../types'
 import { speak } from '../services/speech'
@@ -16,6 +16,12 @@ export default function MatchingBoard({
   onDone: () => void
 }) {
   const zhColumn = useMemo(() => shuffle(words), [words])
+  const doneTimer = useRef<number | null>(null)
+  useEffect(() => {
+    return () => {
+      if (doneTimer.current !== null) window.clearTimeout(doneTimer.current)
+    }
+  }, [])
   const [selectedEn, setSelectedEn] = useState<string | null>(null)
   const [wrongPair, setWrongPair] = useState<{ en: string; zh: string } | null>(null)
   // 配对成功的 Word.id（每对存 en、zh 两个相同 id），length/2 = 已配对数
@@ -37,7 +43,7 @@ export default function MatchingBoard({
       setSelectedEn(null)
       onPair()
       if (next.length === words.length * 2) {
-        setTimeout(onDone, 600) // 等最后一对的绿色动画播完再结算
+        doneTimer.current = window.setTimeout(onDone, 600) // 等最后一对的绿色动画播完再结算
       }
     } else {
       setWrongPair({ en: selectedEn, zh: id })
