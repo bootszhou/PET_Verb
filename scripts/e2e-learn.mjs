@@ -159,6 +159,98 @@ await sleep(800)
 const quizText = await page.evaluate(() => document.body.innerText)
 check('测验出题（出现选项与进度）', quizText.includes('10') && (quizText.includes('✓') || quizText.length > 50))
 
+// 8. 测验页「中英配对」模式：先故意错配验证可重试，再全部配对成功
+await page.goto(BASE + '/#/quiz', { waitUntil: 'networkidle0' })
+await sleep(1500)
+check('配对模式菜单入口', await clickButton('中英配对'))
+await sleep(1000)
+const enCount = await page.evaluate(
+  () => document.querySelectorAll('[data-testid="match-en"]').length,
+)
+const zhCount = await page.evaluate(
+  () => document.querySelectorAll('[data-testid="match-zh"]').length,
+)
+check(`配对板出题 10 对 (en=${enCount}, zh=${zhCount})`, enCount === 10 && zhCount === 10)
+
+// 左列剩余未配对英文
+async function remainingEn() {
+  return page.evaluate(() =>
+    [...document.querySelectorAll('[data-testid="match-en"]:not([disabled])')].map((b) =>
+      b.textContent.trim(),
+    ),
+  )
+}
+async function clickEn(word) {
+  return page.evaluate((t) => {
+    const b = [...document.querySelectorAll('[data-testid="match-en"]:not([disabled])')].find(
+      (x) => x.textContent.trim() === t,
+    )
+    if (b) {
+      b.click()
+      return true
+    }
+    return false
+  }, word)
+}
+async function clickZhByMeaning(m) {
+  return page.evaluate((t) => {
+    const b = [...document.querySelectorAll('[data-testid="match-zh"]:not([disabled])')].find(
+      (x) => x.textContent.trim() === t,
+    )
+    if (b) {
+      b.click()
+      return true
+    }
+    return false
+  }, m)
+}
+async function clickWrongZh(correct) {
+  return page.evaluate((c) => {
+    const others = [...document.querySelectorAll('[data-testid="match-zh"]:not([disabled])')].filter(
+      (x) => x.textContent.trim() !== c,
+    )
+    if (others.length) {
+      others[0].click()
+      return true
+    }
+    return false
+  }, correct)
+}
+
+const firstEn = (await remainingEn())[0]
+const firstMeaning = meaningOf.get(firstEn)
+// 故意错配：点英文 → 点错误中文 → 断言英文未被锁定（可重试）
+await clickEn(firstEn)
+await sleep(300)
+await clickWrongZh(firstMeaning)
+await sleep(700)
+const stillEnabled = await page.evaluate((t) => {
+  const b = [...document.querySelectorAll('[data-testid="match-en"]:not([disabled])')].find(
+    (x) => x.textContent.trim() === t,
+  )
+  return Boolean(b)
+}, firstEn)
+check('错配后可重试（英文未锁定）', stillEnabled)
+// 重新点同一英文，点正确中文完成第 1 对
+await clickEn(firstEn)
+await sleep(300)
+await clickZhByMeaning(firstMeaning)
+await sleep(500)
+// 剩余 9 对全部配对
+for (let i = 1; i < 10; i++) {
+  const en = (await remainingEn())[0]
+  if (!en) break
+  if (!meaningOf.has(en)) {
+    check(`第 ${i + 1} 对词「${en}」在词表中`, false)
+    break
+  }
+  await clickEn(en)
+  await sleep(250)
+  await clickZhByMeaning(meaningOf.get(en))
+  await sleep(400)
+}
+check('配对完成出现结算', await page.evaluate(() => document.body.innerText.includes('全部配对成功')))
+
 if (errors.length) {
   console.log('\n页面错误:')
   errors.forEach((e) => console.log(`  ${e}`))
