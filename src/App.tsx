@@ -11,6 +11,7 @@ import Dictation from './pages/Dictation'
 import Review from './pages/Review'
 import Rewards from './pages/Rewards'
 import Profile from './pages/Profile'
+import UserSelect from './pages/UserSelect'
 import { useVocabStore } from './stores/vocabStore'
 import { useUserStore } from './stores/userStore'
 
@@ -41,6 +42,8 @@ function Splash() {
 export default function App() {
   const ready = useVocabStore((s) => s.ready)
   const hydrated = useUserStore((s) => s.hydrated)
+  const needsSelect = useUserStore((s) => s.needsSelect)
+  const activeUid = useUserStore((s) => s.activeUid)
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -66,6 +69,9 @@ export default function App() {
   }
 
   if (!ready || !hydrated) return <Splash />
+
+  // 多账户且本次会话还没选人：先展示选择页
+  if (needsSelect || !activeUid) return <UserSelect />
 
   return (
     <HashRouter>

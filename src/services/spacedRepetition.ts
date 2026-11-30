@@ -10,8 +10,13 @@ export function statusFromCorrectCount(correctCount: number): WordStatus {
   return 'new'
 }
 
-export function emptyProgress(wordId: string): UserProgress {
+/**
+ * 新建一条空进度。
+ * uid 由调用方回填（store 知道当前是谁在用），这里只负责字段齐全。
+ */
+export function emptyProgress(wordId: string, uid = ''): UserProgress {
   return {
+    uid,
     wordId,
     status: 'new',
     mistakeCount: 0,

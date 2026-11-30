@@ -1,17 +1,19 @@
 import { create } from 'zustand'
 import { db } from '../db'
 import type { DailyTask } from '../types'
-import { useUserStore, todayStr } from './userStore'
+import { onUserChange, useUserStore, todayStr } from './userStore'
 
 interface TaskState {
   today: DailyTask | null
-  ensureToday: () => Promise<DailyTask>
+  ensureToday: () => Promise<DailyTask | null>
   addLearn: (n?: number) => Promise<void>
   addReview: (n?: number) => Promise<void>
   /** 完成一次练习（测验 / 拼写 / 听写任一） */
   setPracticeDone: () => Promise<void>
   /** @deprecated 保留旧名以兼容既有调用 */
   setQuizDone: () => Promise<void>
+  /** 切换账户后清空内存态 */
+  reset: () => void
 }
 
 const DAILY_BONUS = 20
@@ -32,15 +34,20 @@ async function checkDone(t: DailyTask): Promise<DailyTask> {
 export const useTaskStore = create<TaskState>((set, get) => ({
   today: null,
 
+  reset: () => set({ today: null }),
+
   ensureToday: async () => {
+    const uid = useUserStore.getState().activeUid
+    if (!uid) return null
     const date = todayStr()
-    const existing = await db.tasks.get(date)
+    const existing = await db.userTasks.get([uid, date])
     if (existing) {
       set({ today: existing })
       return existing
     }
     const { profile } = useUserStore.getState()
     const task: DailyTask = {
+      uid,
       date,
       targetLearn: profile.dailyTargetLearn || 10,
       targetReview: profile.dailyTargetReview || 20,
@@ -49,15 +56,16 @@ export const useTaskStore = create<TaskState>((set, get) => ({
       quizDone: false,
       isDone: false,
     }
-    await db.tasks.put(task)
+    await db.userTasks.put(task)
     set({ today: task })
     return task
   },
 
   addLearn: async (n = 1) => {
     const t = get().today ?? (await get().ensureToday())
+    if (!t) return
     const updated = await checkDone({ ...t, completedLearn: t.completedLearn + n })
-    await db.tasks.put(updated)
+    await db.userTasks.put(updated)
     set({ today: updated })
     // 学习动作本身也计入打卡（不必等三项全部达成）
     await useUserStore.getState().recordStudyToday()
@@ -65,20 +73,22 @@ export const useTaskStore = create<TaskState>((set, get) => ({
 
   addReview: async (n = 1) => {
     const t = get().today ?? (await get().ensureToday())
+    if (!t) return
     const updated = await checkDone({ ...t, completedReview: t.completedReview + n })
-    await db.tasks.put(updated)
+    await db.userTasks.put(updated)
     set({ today: updated })
     await useUserStore.getState().recordStudyToday()
   },
 
   setPracticeDone: async () => {
     const t = get().today ?? (await get().ensureToday())
+    if (!t) return
     if (t.quizDone) {
       await useUserStore.getState().recordStudyToday()
       return
     }
     const updated = await checkDone({ ...t, quizDone: true })
-    await db.tasks.put(updated)
+    await db.userTasks.put(updated)
     set({ today: updated })
     await useUserStore.getState().recordStudyToday()
   },
@@ -87,3 +97,9 @@ export const useTaskStore = create<TaskState>((set, get) => ({
     await get().setPracticeDone()
   },
 }))
+
+// 换人后把今日任务也换掉，否则首页会显示上一个人的进度
+onUserChange(async () => {
+  useTaskStore.getState().reset()
+  await useTaskStore.getState().ensureToday()
+})

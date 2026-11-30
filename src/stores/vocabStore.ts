@@ -5,11 +5,12 @@ import { computeBadges } from '../data/badges'
 import { emptyProgress, scheduleNext } from '../services/spacedRepetition'
 import { tickNow } from '../services/clock'
 import type { UserProgress, Word } from '../types'
-import { useUserStore } from './userStore'
+import { onUserChange, useUserStore } from './userStore'
 
 interface VocabState {
   ready: boolean
   words: Word[]
+  /** 仅当前活动账户的进度，键是 wordId */
   progress: Record<string, UserProgress>
 
   init: () => Promise<void>
@@ -28,16 +29,26 @@ async function refreshBadges(
   topicsCleared: number,
 ): Promise<void> {
   const user = useUserStore.getState()
+  if (!user.activeUid) return
   const learned = Object.values(progress).filter((p) => p.status !== 'new').length
   const ids = computeBadges({
     hasLearned: learned > 0,
     streakDays: user.profile.streakDays,
-    bestQuizScore: user.bestQuizScore,
-    totalCoinsEarned: user.totalCoinsEarned,
+    bestQuizScore: user.profile.bestQuizScore,
+    totalCoinsEarned: user.profile.totalCoinsEarned,
     topicsCleared,
-    totalReviews: user.totalReviews,
+    totalReviews: user.profile.totalReviews,
   })
   await user.unlockBadges(ids)
+}
+
+/** 读取某账户的进度并铺成 map */
+async function loadProgress(uid: string | null): Promise<Record<string, UserProgress>> {
+  if (!uid) return {}
+  const rows = await db.userProgress.where('uid').equals(uid).toArray()
+  const progress: Record<string, UserProgress> = {}
+  for (const p of rows) progress[p.wordId] = p
+  return progress
 }
 
 export const useVocabStore = create<VocabState>((set, get) => ({
@@ -48,20 +59,22 @@ export const useVocabStore = create<VocabState>((set, get) => ({
   init: async () => {
     if (get().ready) return
     const words = await loadVocab()
-    const all = await db.progress.toArray()
-    const progress: Record<string, UserProgress> = {}
-    for (const p of all) progress[p.wordId] = p
+    const uid = useUserStore.getState().activeUid
+    const progress = await loadProgress(uid)
     set({ words, progress, ready: true })
-    const cleared = countClearedTopics(words, progress)
-    void refreshBadges(progress, cleared)
+    if (uid) {
+      const cleared = countClearedTopics(words, progress)
+      void refreshBadges(progress, cleared)
+    }
   },
 
   progressOf: (wordId) => get().progress[wordId],
 
   mark: async (wordId, known) => {
+    const uid = useUserStore.getState().activeUid
     const prev = get().progress[wordId] ?? emptyProgress(wordId)
-    const next = scheduleNext(prev, known)
-    await db.progress.put(next)
+    const next: UserProgress = { ...scheduleNext(prev, known), uid: uid ?? '' }
+    if (uid) await db.userProgress.put(next)
     const progress = { ...get().progress, [wordId]: next }
     set({ progress })
     // 答错时 nextReviewAt 就是「此刻」，而时钟每 30s 才走一格；
@@ -74,12 +87,13 @@ export const useVocabStore = create<VocabState>((set, get) => ({
 
   markMany: async (answers) => {
     if (!answers.length) return
+    const uid = useUserStore.getState().activeUid
     const prevAll = get().progress
     const patch: Record<string, UserProgress> = {}
     for (const a of answers) {
-      patch[a.wordId] = scheduleNext(prevAll[a.wordId] ?? emptyProgress(a.wordId), a.known)
+      patch[a.wordId] = { ...scheduleNext(prevAll[a.wordId] ?? emptyProgress(a.wordId), a.known), uid: uid ?? '' }
     }
-    await db.progress.bulkPut(Object.values(patch))
+    if (uid) await db.userProgress.bulkPut(Object.values(patch))
     const progress = { ...prevAll, ...patch }
     set({ progress })
     tickNow()
@@ -88,9 +102,10 @@ export const useVocabStore = create<VocabState>((set, get) => ({
   },
 
   toggleFavorite: async (wordId) => {
+    const uid = useUserStore.getState().activeUid
     const prev = get().progress[wordId] ?? emptyProgress(wordId)
-    const next = { ...prev, favorite: !prev.favorite }
-    await db.progress.put(next)
+    const next: UserProgress = { ...prev, favorite: !prev.favorite, uid: uid ?? '' }
+    if (uid) await db.userProgress.put(next)
     set({ progress: { ...get().progress, [wordId]: next } })
   },
 
@@ -129,3 +144,9 @@ function countClearedTopics(words: Word[], progress: Record<string, UserProgress
   }
   return cleared
 }
+
+// 切换账户后重新铺进度：内存里的 map 必须整体换成新人的，否则会串号
+onUserChange(async (uid) => {
+  const progress = await loadProgress(uid)
+  useVocabStore.setState({ progress })
+})

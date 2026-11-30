@@ -1,4 +1,10 @@
 // 全局数据模型（与开发方案 4.3 节一致）
+//
+// 多账户改造要点：
+// - 所有「属于某个学习者」的表都带 uid，主键改成复合键，天然按人隔离
+// - 统计字段（累计金币 / 最高分 / 复习次数 / 宝箱日期 / 已解锁头像）从
+//   localStorage 搬进 UserProfile，既随账户走，将来也能直接同步
+// - uid 用稳定字符串而不是自增数字：自增 id 在跨设备同步时会撞车
 
 export interface Word {
   id: string // `${categoryIndex}-${wordIndex}`
@@ -12,6 +18,7 @@ export interface Word {
 export type WordStatus = 'new' | 'learning' | 'review' | 'mastered'
 
 export interface UserProgress {
+  uid: string // 所属账户
   wordId: string
   status: WordStatus
   mistakeCount: number
@@ -23,6 +30,7 @@ export interface UserProgress {
 }
 
 export interface DailyTask {
+  uid: string // 所属账户
   date: string // YYYY-MM-DD
   targetLearn: number
   targetReview: number
@@ -33,16 +41,29 @@ export interface DailyTask {
 }
 
 export interface UserProfile {
-  id?: number // Dexie 自增主键
+  uid: string // 稳定主键（UUID），多账户与将来同步都靠它
   nickname: string
   avatarId: string
+  createdAt: number
+  lastActiveAt: number
+  // 学习与资产
   coins: number
   streakDays: number
   lastStudyDate?: string // YYYY-MM-DD
   unlockedBadges: string[]
+  unlockedAvatars: string[]
   themeColor: string
   dailyTargetLearn: number
   dailyTargetReview: number
+  // 累计统计（原 localStorage 字段）
+  totalCoinsEarned: number
+  bestQuizScore: number
+  totalReviews: number
+  chestDate: string | null // 每日宝箱领取日期
+  // 同步预留：schema 版本 / 最后修改时间 / 墓碑标记
+  schemaVersion: number
+  updatedAt: number
+  deleted: boolean
 }
 
 // 徽章定义

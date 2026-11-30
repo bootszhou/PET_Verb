@@ -59,21 +59,15 @@ export function applyTheme(hex: string): void {
   root.style.setProperty('--color-candy-light', mixWithWhite(hex, 0.62))
   root.style.setProperty('--color-candy-dark', mixWithBlack(hex, 0.18))
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', hex)
-  try {
-    localStorage.setItem('pet.themeColor', hex)
-  } catch {
-    // 隐私模式下 localStorage 可能不可写，忽略即可
-  }
 }
 
-/** 启动时恢复主题（无档案时用默认樱花粉） */
+/**
+ * 恢复主题。
+ * 注意：多账户下主题属于「账户档案」，不能再从 localStorage 覆盖 ——
+ * 否则 A 选粉色、B 选绿色，B 登录时会被 localStorage 里 A 的颜色顶掉。
+ * 这里只按传入的档案主色落地。
+ */
 export function restoreTheme(fallback: string): string {
-  let hex = fallback
-  try {
-    hex = localStorage.getItem('pet.themeColor') ?? fallback
-  } catch {
-    hex = fallback
-  }
-  applyTheme(hex)
-  return hex
+  applyTheme(fallback)
+  return fallback
 }

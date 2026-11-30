@@ -10,7 +10,6 @@ import { useVocabStore } from '../stores/vocabStore'
 
 export default function Home() {
   const profile = useUserStore((s) => s.profile)
-  const chestDate = useUserStore((s) => s.chestDate)
   const claimChest = useUserStore((s) => s.claimChest)
   const today = useTaskStore((s) => s.today)
   const stats = useVocabStore((s) => s.stats)
@@ -20,7 +19,7 @@ export default function Home() {
   const [burst, setBurst] = useState(0)
 
   const chestTomorrow = chestReward(profile.streakDays, todayStr())
-  const chestClaimed = chestDate === todayStr()
+  const chestClaimed = profile.chestDate === todayStr()
 
   async function openChest() {
     if (chestClaimed) return
