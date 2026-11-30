@@ -3,6 +3,7 @@ import { HashRouter, Route, Routes } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import Layout from './components/Layout'
 import Home from './pages/Home'
+import Daily from './pages/Daily'
 import Topics from './pages/Topics'
 import Learn from './pages/Learn'
 import Quiz from './pages/Quiz'
@@ -78,6 +79,7 @@ export default function App() {
       <Routes>
         <Route element={<Layout />}>
           <Route path="/" element={<Home />} />
+          <Route path="/daily" element={<Daily />} />
           <Route path="/topics" element={<Topics />} />
           <Route path="/learn/:category" element={<Learn />} />
           <Route path="/quiz" element={<Quiz />} />

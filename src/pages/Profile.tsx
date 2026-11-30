@@ -111,12 +111,16 @@ export default function Profile() {
       const rows: DailyTask[] = data.tasks.map((t) => ({
         uid,
         date: t.date as string,
+        topic: (t.topic as string | null) ?? null,
+        plan: (t.plan as string[]) ?? [],
+        done: (t.done as string[]) ?? [],
         targetLearn: t.targetLearn ?? 10,
         targetReview: t.targetReview ?? 20,
         completedLearn: t.completedLearn ?? 0,
         completedReview: t.completedReview ?? 0,
         quizDone: Boolean(t.quizDone),
         isDone: Boolean(t.isDone),
+        rewardClaimed: Boolean(t.rewardClaimed),
       }))
       await db.userTasks.where('uid').equals(uid).delete()
       await db.userTasks.bulkPut(rows)

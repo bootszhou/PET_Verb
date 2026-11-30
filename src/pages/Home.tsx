@@ -58,36 +58,64 @@ export default function Home() {
         </div>
       </div>
 
-      {/* 吉祥物 + 今日任务 */}
-      <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="card relative overflow-hidden bg-gradient-to-br from-candy-light to-grape-light p-5">
-        <div className="flex items-center gap-4">
-          <div className="flex shrink-0 flex-col items-center gap-1.5">
-            <div className="whitespace-nowrap rounded-2xl border-2 border-white bg-white/90 px-2.5 py-1 text-xs font-bold shadow">
-              {today?.isDone ? '🎉 任务完成啦！' : `加油！再学 ${learnLeft} 个新词`}
+      {/* 吉祥物 + 今日任务（点击进入今日任务） */}
+      <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
+        <Link
+          to="/daily"
+          data-testid="daily-task-card"
+          className="card relative block overflow-hidden bg-gradient-to-br from-candy-light to-grape-light p-5"
+        >
+          <div className="flex items-center gap-4">
+            <div className="flex shrink-0 flex-col items-center gap-1.5">
+              <div className="whitespace-nowrap rounded-2xl border-2 border-white bg-white/90 px-2.5 py-1 text-xs font-bold shadow">
+                {today?.isDone ? '🎉 任务完成啦！' : `加油！再学 ${learnLeft} 个新词`}
+              </div>
+              <Mascot size={84} mood={today?.isDone ? 'excited' : 'happy'} />
             </div>
-            <Mascot size={84} mood={today?.isDone ? 'excited' : 'happy'} />
-          </div>
-          <div className="flex-1">
-            <div className="title-md mb-2">今日任务</div>
-            <div className="flex flex-col gap-1.5 text-sm font-semibold">
-              <div className="flex items-center gap-2">
-                <span>🌱 新学 {today?.completedLearn ?? 0}/{today?.targetLearn ?? 10}</span>
-                {learnLeft === 0 && <span className="text-mint">✓</span>}
+            <div className="flex-1">
+              <div className="mb-1 flex items-center justify-between">
+                <div className="title-md">今日任务</div>
+                <span className="text-xs font-bold text-ink-soft">
+                  {today?.isDone ? '已完成' : today?.topic ? '继续 ›' : '去选择 ›'}
+                </span>
               </div>
-              <div className="flex h-2.5 overflow-hidden rounded-full bg-white">
-                <div className="bg-candy transition-all" style={{ width: `${Math.min(((today?.completedLearn ?? 0) / Math.max(today?.targetLearn ?? 1, 1)) * 100, 100)}%` }} />
+              {today?.topic && (
+                <div className="mb-1.5 text-xs font-bold text-candy-dark">📖 {today.topic}</div>
+              )}
+              <div className="flex flex-col gap-1.5 text-sm font-semibold">
+                <div className="flex items-center gap-2">
+                  <span>🌱 新学 {today?.completedLearn ?? 0}/{today?.targetLearn ?? 10}</span>
+                  {learnLeft === 0 && <span className="text-mint">✓</span>}
+                </div>
+                <div className="flex h-2.5 overflow-hidden rounded-full bg-white">
+                  <div
+                    className="bg-candy transition-all"
+                    style={{
+                      width: `${Math.min(((today?.completedLearn ?? 0) / Math.max(today?.targetLearn ?? 1, 1)) * 100, 100)}%`,
+                    }}
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <span>🔄 复习 {today?.completedReview ?? 0}/{today?.targetReview ?? 20}</span>
+                  {reviewLeft === 0 && <span className="text-mint">✓</span>}
+                </div>
+                <div className="flex h-2.5 overflow-hidden rounded-full bg-white">
+                  <div
+                    className="bg-bubbl transition-all"
+                    style={{
+                      width: `${Math.min(((today?.completedReview ?? 0) / Math.max(today?.targetReview ?? 1, 1)) * 100, 100)}%`,
+                    }}
+                  />
+                </div>
+                <div className="text-xs text-ink-soft">
+                  ✅ 测验一次：{today?.quizDone ? '已完成' : '待完成'}
+                  {today?.isDone && !today.rewardClaimed && ' · 🎁 奖励可领'}
+                  {today?.rewardClaimed && ' · 奖励已领'}
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <span>🔄 复习 {today?.completedReview ?? 0}/{today?.targetReview ?? 20}</span>
-                {reviewLeft === 0 && <span className="text-mint">✓</span>}
-              </div>
-              <div className="flex h-2.5 overflow-hidden rounded-full bg-white">
-                <div className="bg-bubbl transition-all" style={{ width: `${Math.min(((today?.completedReview ?? 0) / Math.max(today?.targetReview ?? 1, 1)) * 100, 100)}%` }} />
-              </div>
-              <div className="text-xs text-ink-soft">✅ 测验一次：{today?.quizDone ? '已完成' : '待完成'} · 全部完成 +20 🪙</div>
             </div>
           </div>
-        </div>
+        </Link>
       </motion.div>
 
       {/* 快捷入口 */}

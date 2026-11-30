@@ -97,12 +97,16 @@ export async function migrateLegacy(): Promise<void> {
   const tasks: DailyTask[] = legacyTasks.map((t) => ({
     uid,
     date: t.date,
+    topic: null,
+    plan: [],
+    done: [],
     targetLearn: t.targetLearn,
     targetReview: t.targetReview,
     completedLearn: t.completedLearn,
     completedReview: t.completedReview,
     quizDone: t.quizDone,
     isDone: t.isDone,
+    rewardClaimed: false,
   }))
 
   await db.transaction('rw', db.userProfiles, db.userProgress, db.userTasks, async () => {

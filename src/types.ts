@@ -32,12 +32,20 @@ export interface UserProgress {
 export interface DailyTask {
   uid: string // 所属账户
   date: string // YYYY-MM-DD
+  /** 今日学习主题（null = 还没选） */
+  topic: string | null
+  /** 今日按目标分配到的单词 id（顺序即学习顺序） */
+  plan: string[]
+  /** 今日计划里已经过了一遍的单词 id */
+  done: string[]
   targetLearn: number
   targetReview: number
   completedLearn: number
   completedReview: number
   quizDone: boolean
   isDone: boolean
+  /** 今日任务奖励是否已领取 */
+  rewardClaimed: boolean
 }
 
 export interface UserProfile {

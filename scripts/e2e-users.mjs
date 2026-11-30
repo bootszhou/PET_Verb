@@ -84,13 +84,44 @@ async function resetAll() {
   await sleep(2500)
 }
 
-/** 进入指定主题并做对 n 题 */
+/** 进入指定主题并做对 n 题（现在走「主题卡 → 今日任务 → 开始学习」） */
 async function learnCorrect(n) {
   await page.goto(BASE + '/#/topics', { waitUntil: 'networkidle0' })
   await sleep(1200)
-  const entered = await clickByText('a, button', '环境')
+  const entered = await clickByText('[data-testid="topic-card"]', '环境')
   check('进入主题学习', entered)
   await sleep(1500)
+  // 主题卡会写今日计划并跳到 /daily，再点「开始学习」才真正进学习页
+  const started = await page.evaluate(() => {
+    const b =
+      document.querySelector('[data-testid="start-daily-learn"]') ??
+      document.querySelector('[data-testid="daily-start-partial"]')
+    if (b) {
+      b.click()
+      return true
+    }
+    return false
+  })
+  if (!started) {
+    // 主题不足目标时会先弹提示，这里点「就学剩下的」
+    await page.evaluate(() => {
+      const c = [...document.querySelectorAll('[data-testid="daily-topic"]')].find((x) =>
+        x.textContent.includes('环境'),
+      )
+      if (c) c.click()
+    })
+    await sleep(900)
+    await page.evaluate(() => {
+      const b = document.querySelector('[data-testid="daily-start-partial"]')
+      if (b) b.click()
+    })
+    await sleep(1200)
+    await page.evaluate(() => {
+      const b = document.querySelector('[data-testid="start-daily-learn"]')
+      if (b) b.click()
+    })
+  }
+  await sleep(1800)
   for (let i = 0; i < n; i++) {
     const word = await page.evaluate(
       () => document.querySelector('[data-testid="learn-word"]')?.textContent?.trim() ?? '',

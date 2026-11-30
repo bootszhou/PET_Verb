@@ -94,8 +94,28 @@ await sleep(2500)
 const hasTopics = await page.evaluate(() => document.body.innerText.includes('服装和配饰'))
 check('主题列表加载（23 个主题）', hasTopics)
 
-// 2. 进入第一个主题学习（应为 4 选 1 出题）
-await page.click('a[href="#/learn/%E6%9C%8D%E8%A3%85%E5%92%8C%E9%85%8D%E9%A5%B0"]')
+// 2. 选主题 → 自动按每日目标分配 → 今日任务页 → 开始学习
+//    主题卡片现在会先写今日计划再跳到 /#/daily，因此要两步
+const picked = await page.evaluate(() => {
+  const cards = [...document.querySelectorAll('[data-testid="topic-card"]')]
+  const c = cards.find((x) => x.textContent.includes('服装和配饰'))
+  if (c) {
+    c.click()
+    return true
+  }
+  return false
+})
+check('点主题卡后进入今日任务页', picked)
+await sleep(1500)
+const startBtn = await page.evaluate(() => {
+  const b = document.querySelector('[data-testid="start-daily-learn"]')
+  if (b) {
+    b.click()
+    return true
+  }
+  return false
+})
+check('今日任务页可开始学习', startBtn)
 await sleep(1500)
 const optionCount = await page.evaluate(
   () => document.querySelectorAll('[data-testid="learn-option"]').length,
