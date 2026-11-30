@@ -5,7 +5,9 @@ import CoinBurst from '../components/CoinBurst'
 import Mascot from '../components/Mascot'
 import { shuffle } from '../services/quizEngine'
 import { speak } from '../services/speech'
+import ShareCard from '../components/ShareCard'
 import { useVocabStore } from '../stores/vocabStore'
+import { useTaskStore } from '../stores/taskStore'
 import { useUserStore } from '../stores/userStore'
 import type { Word } from '../types'
 
@@ -16,6 +18,7 @@ export default function Spell() {
   const words = useVocabStore((s) => s.words)
   const progress = useVocabStore((s) => s.progress)
   const mark = useVocabStore((s) => s.mark)
+  const setPracticeDone = useTaskStore((s) => s.setPracticeDone)
   const addCoins = useUserStore((s) => s.addCoins)
   const spendCoins = useUserStore((s) => s.spendCoins)
 
@@ -81,6 +84,8 @@ export default function Spell() {
 
   function next() {
     if (qi + 1 >= deck.length) {
+      // 一轮拼写完成即计入今日练习任务（此前完全没写，拼写等于白练）
+      void setPracticeDone()
       setStage('done')
     } else {
       setQi((i) => i + 1)
@@ -118,7 +123,9 @@ export default function Spell() {
         <div className="card flex w-full max-w-xs flex-col gap-2 p-5 text-left text-sm font-semibold">
           <div>✅ 拼对 {rightCount} / {deck.length}</div>
           <div>🪙 获得金币 +{coins}</div>
+          <div className="text-mint">今日测验任务完成 ✓</div>
         </div>
+        <ShareCard title="拼写挑战完成" lines={[`拼对 ${rightCount}/${deck.length} 个单词`, `收获 ${coins} 金币`]} />
         <div className="flex gap-3">
           <button className="btn btn-ghost" onClick={() => navigate('/')}>回首页</button>
           <button className="btn btn-candy" onClick={() => setStage('menu')}>再来一轮</button>

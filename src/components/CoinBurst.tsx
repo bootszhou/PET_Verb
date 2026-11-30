@@ -1,23 +1,32 @@
-import { useEffect, useState } from 'react'
+import { useMemo } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 
-// 答对时的金币 + 彩纸庆祝动画（emoji 粒子，零素材依赖）
-export default function CoinBurst({ trigger }: { trigger: number }) {
-  const [items, setItems] = useState<{ id: number; x: number; emoji: string; delay: number }[]>([])
+// 答对时的金币 + 彩纸庆祝动画（emoji 粒子，零素材依赖）。
+// 用 trigger 做 key 直接挂载一批粒子，不在 effect 里 setState——
+// 既避免 set-state-in-effect 造成的级联渲染，也让动画随 trigger 变化自然重播。
+function seeded(seed: number): () => number {
+  let s = seed % 2147483647
+  if (s <= 0) s += 2147483646
+  return () => {
+    s = (s * 16807) % 2147483647
+    return (s - 1) / 2147483646
+  }
+}
 
-  useEffect(() => {
-    if (!trigger) return
+export default function CoinBurst({ trigger }: { trigger: number }) {
+  const items = useMemo(() => {
+    if (!trigger) return []
+    const rand = seeded(trigger * 7919 + 13)
     const emojis = ['🪙', '✨', '🎉', '⭐', '🪙']
-    const burst = Array.from({ length: 10 }, (_, i) => ({
-      id: trigger * 100 + i,
-      x: (Math.random() - 0.5) * 260,
+    return Array.from({ length: 10 }, (_, i) => ({
+      id: `${trigger}-${i}`,
+      x: (rand() - 0.5) * 260,
       emoji: emojis[i % emojis.length],
-      delay: Math.random() * 0.12,
+      delay: rand() * 0.12,
     }))
-    setItems(burst)
-    const t = setTimeout(() => setItems([]), 1400)
-    return () => clearTimeout(t)
   }, [trigger])
+
+  if (!items.length) return null
 
   return (
     <div className="pointer-events-none fixed inset-x-0 top-1/3 z-50 flex justify-center">

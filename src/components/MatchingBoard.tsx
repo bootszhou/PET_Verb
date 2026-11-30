@@ -68,6 +68,7 @@ export default function MatchingBoard({
               <motion.button
                 key={w.id}
                 data-testid="match-en"
+                data-word-id={w.id}
                 disabled={done}
                 whileTap={{ scale: done ? 1 : 0.96 }}
                 onClick={() => pickEn(w.id)}
@@ -95,6 +96,7 @@ export default function MatchingBoard({
               <motion.button
                 key={w.id}
                 data-testid="match-zh"
+                data-word-id={w.id}
                 disabled={done}
                 whileTap={{ scale: done ? 1 : 0.96 }}
                 onClick={() => pickZh(w.id)}

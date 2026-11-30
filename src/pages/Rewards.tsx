@@ -22,6 +22,7 @@ export default function Rewards() {
   const setThemeColor = useUserStore((s) => s.setThemeColor)
   const stats = useVocabStore((s) => s.stats)
   const [unlockedAvatars, setUnlockedAvatars] = useState<string[]>(loadUnlockedAvatars)
+  const s = stats()
 
   function buyOrEquip(a: string, i: number) {
     if (i < 4 || unlockedAvatars.includes(a)) {
@@ -117,7 +118,7 @@ export default function Rewards() {
       </div>
 
       <div className="pb-2 text-center text-xs text-ink-soft">
-        已学 {stats().learned} 词 · 通关 {stats().topicsCleared} 主题 · 徽章 {profile.unlockedBadges.length}/{BADGES.length}
+        已学 {s.learned} 词 · 通关 {s.topicsCleared} 主题 · 徽章 {profile.unlockedBadges.length}/{BADGES.length}
       </div>
     </div>
   )

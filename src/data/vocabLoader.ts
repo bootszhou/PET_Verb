@@ -39,35 +39,3 @@ export async function loadVocab(): Promise<Word[]> {
   await db.words.bulkPut(words)
   return words
 }
-
-export interface CategorySummary {
-  name: string
-  total: number
-  learned: number
-  mastered: number
-}
-
-/** 主题汇总（含学习进度），供主题列表页使用 */
-export async function getCategorySummaries(
-  progressOf: (wordId: string) => UserProgressLike | undefined,
-): Promise<CategorySummary[]> {
-  const words = await db.words.toArray()
-  const map = new Map<string, CategorySummary>()
-  for (const w of words) {
-    let s = map.get(w.category)
-    if (!s) {
-      s = { name: w.category, total: 0, learned: 0, mastered: 0 }
-      map.set(w.category, s)
-    }
-    s.total += 1
-    const p = progressOf(w.id)
-    if (p && p.status !== 'new') s.learned += 1
-    if (p && p.status === 'mastered') s.mastered += 1
-  }
-  return [...map.values()]
-}
-
-// 避免循环依赖的最小类型
-export interface UserProgressLike {
-  status: string
-}

@@ -12,10 +12,6 @@ export const BADGES: Badge[] = [
   { id: 'review-50', emoji: '⭐', name: '复习之星', desc: '累计完成 50 次复习' },
 ]
 
-export function badgeById(id: string): Badge | undefined {
-  return BADGES.find((b) => b.id === id)
-}
-
 /** 根据统计数据计算应解锁的徽章 id 列表 */
 export function computeBadges(stats: {
   hasLearned: boolean

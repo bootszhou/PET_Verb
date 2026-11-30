@@ -4,6 +4,7 @@ import { motion } from 'framer-motion'
 import CoinBurst from '../components/CoinBurst'
 import Mascot from '../components/Mascot'
 import MatchingBoard from '../components/MatchingBoard'
+import ShareCard from '../components/ShareCard'
 import { buildMatchRound, buildQuiz, streakBonus } from '../services/quizEngine'
 import { speak } from '../services/speech'
 import { useVocabStore } from '../stores/vocabStore'
@@ -26,7 +27,8 @@ export default function Quiz() {
   const navigate = useNavigate()
   const words = useVocabStore((s) => s.words)
   const progress = useVocabStore((s) => s.progress)
-  const setQuizDone = useTaskStore((s) => s.setQuizDone)
+  const mark = useVocabStore((s) => s.mark)
+  const setPracticeDone = useTaskStore((s) => s.setPracticeDone)
   const addCoins = useUserStore((s) => s.addCoins)
   const setQuizScore = useUserStore((s) => s.setQuizScore)
 
@@ -57,6 +59,9 @@ export default function Quiz() {
       setMode(m)
       setMatchWords(mw)
       setCoins(0)
+      setCorrectCount(0)
+      setMaxStreak(0)
+      setStreak(0)
       setStage('quiz')
       return
     }
@@ -68,6 +73,7 @@ export default function Quiz() {
     setPicked(null)
     setCorrectCount(0)
     setStreak(0)
+    setMaxStreak(0)
     setCoins(0)
     setStage('quiz')
     if (m === 'audio2en') setTimeout(() => speak(qs[0].word.english), 300)
@@ -78,6 +84,8 @@ export default function Quiz() {
     setPicked(i)
     const q = questions[qi]
     const ok = i === q.correctIndex
+    // 测验同样写回间隔重复进度：答对推进复习间隔，答错进今日复习队列
+    void mark(q.word.id, ok)
     if (ok) {
       const newStreak = streak + 1
       const gain = 5 + streakBonus(newStreak)
@@ -96,7 +104,8 @@ export default function Quiz() {
     if (qi + 1 >= questions.length) {
       const score = Math.round((correctCount / questions.length) * 100)
       void setQuizScore(score)
-      if (score >= 60) void setQuizDone()
+      // 完成一轮练习即计入今日任务，不再要求 60 分以上
+      void setPracticeDone()
       setStage('result')
     } else {
       const nq = qi + 1
@@ -115,7 +124,7 @@ export default function Quiz() {
   // 配对模式完成：必然全对，不写 bestQuizScore（避免满分稀释），计入今日任务
   function handleMatchDone() {
     setBurst((b) => b + 1)
-    void setQuizDone()
+    void setPracticeDone()
     setStage('result')
   }
 
@@ -125,7 +134,7 @@ export default function Quiz() {
         <div className="title-lg">🎯 趣味测验</div>
         <div className="text-sm text-ink-soft">选择题型，每轮 10 题 · 答对 +5 🪙 · 五连对额外 +2 🪙</div>
         {MODES.map((m) => (
-          <button key={m.id} onClick={() => start(m.id)} className="card flex items-center gap-4 p-4 text-left active:scale-[0.98]">
+          <button key={m.id} onClick={() => start(m.id)} data-testid={`mode-${m.id}`} className="card flex items-center gap-4 p-4 text-left active:scale-[0.98]">
             <span className="text-4xl">{m.emoji}</span>
             <span className="flex-1">
               <span className="block font-bold">{m.label}</span>
@@ -150,6 +159,10 @@ export default function Quiz() {
             <div>🪙 获得金币 +{coins}</div>
             <div className="text-mint">今日测验任务完成 ✓</div>
           </div>
+          <ShareCard
+            title="中英配对全对！"
+            lines={[`配对 ${matchWords.length} 对`, `收获 ${coins} 金币`]}
+          />
           <div className="flex gap-3">
             <button className="btn btn-ghost" onClick={() => navigate('/')}>回首页</button>
             <button className="btn btn-candy" onClick={() => setStage('menu')}>再来一轮</button>
@@ -167,8 +180,12 @@ export default function Quiz() {
           <div>✅ 答对 {correctCount} / {questions.length} 题</div>
           <div>🔥 最高连对 {maxStreak}</div>
           <div>🪙 获得金币 +{coins}</div>
-          {score >= 60 && <div className="text-mint">今日测验任务完成 ✓</div>}
+          <div className="text-mint">今日测验任务完成 ✓</div>
         </div>
+        <ShareCard
+          title={`测验得分 ${score} 分`}
+          lines={[`答对 ${correctCount}/${questions.length}`, `最高连对 ${maxStreak}`, `收获 ${coins} 金币`]}
+        />
         <div className="flex gap-3">
           <button className="btn btn-ghost" onClick={() => navigate('/')}>回首页</button>
           <button className="btn btn-candy" onClick={() => setStage('menu')}>再来一轮</button>
@@ -222,7 +239,7 @@ export default function Quiz() {
         {mode === 'zh2en' && <div className="text-3xl font-extrabold">{q.word.meaning}</div>}
         {mode === 'audio2en' && (
           <>
-            <button className="btn btn-sunny !px-6 !py-3 text-lg" onClick={() => speak(q.word.english)}>🔊 点击听发音</button>
+            <button className="btn btn-sunny !px-6 !py-3 text-lg" data-testid="quiz-speak" onClick={() => speak(q.word.english)}>🔊 点击听发音</button>
             <div className="text-sm text-ink-soft">你听到了哪个单词？</div>
           </>
         )}
@@ -236,6 +253,7 @@ export default function Quiz() {
           return (
             <motion.button
               key={opt + i}
+              data-testid="quiz-option"
               whileTap={{ scale: picked === null ? 0.96 : 1 }}
               onClick={() => pick(i)}
               className={`card p-4 text-center text-lg font-bold transition-colors ${
@@ -259,7 +277,7 @@ export default function Quiz() {
           <div className="text-sm font-bold text-ink-soft">
             {q.word.english} = {q.word.meaning}
           </div>
-          <button className="btn btn-candy" onClick={next}>{qi + 1 >= questions.length ? '看结果' : '下一题'}</button>
+          <button className="btn btn-candy" data-testid="quiz-next" onClick={next}>{qi + 1 >= questions.length ? '看结果' : '下一题'}</button>
         </motion.div>
       )}
       <div className="pb-2" />
