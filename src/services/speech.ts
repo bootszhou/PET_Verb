@@ -31,9 +31,3 @@ export function speak(text: string, rate = 0.85): void {
   if (preferredVoice) u.voice = preferredVoice
   window.speechSynthesis.speak(u)
 }
-
-export function stopSpeak(): void {
-  if ('speechSynthesis' in window) window.speechSynthesis.cancel()
-}
-
-export const speechSupported = typeof window !== 'undefined' && 'speechSynthesis' in window

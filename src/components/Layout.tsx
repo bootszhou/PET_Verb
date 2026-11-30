@@ -2,7 +2,8 @@ import { NavLink, Outlet } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { useVocabStore } from '../stores/vocabStore'
 import { useTaskStore } from '../stores/taskStore'
-import { useEffect, useMemo } from 'react'
+import { useVocabActions } from '../hooks/useVocabActions'
+import { useEffect } from 'react'
 
 const TABS = [
   { to: '/', emoji: '🏠', label: '首页' },
@@ -14,17 +15,8 @@ const TABS = [
 
 export default function Layout() {
   const ready = useVocabStore((s) => s.ready)
-  const progress = useVocabStore((s) => s.progress)
   const ensureToday = useTaskStore((s) => s.ensureToday)
-
-  // 稳定引用计算，避免 zustand v5 selector 每次返回新数组导致重复渲染
-  const dueCount = useMemo(
-    () =>
-      Object.values(progress).filter(
-        (p) => p.status !== 'new' && (p.nextReviewAt ?? 0) <= Date.now(),
-      ).length,
-    [progress],
-  )
+  const { dueCount } = useVocabActions()
 
   useEffect(() => {
     if (ready) void ensureToday()
@@ -33,7 +25,7 @@ export default function Layout() {
   if (!ready) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-4 bg-cream">
-        <motion.span className="text-6xl">🦉</motion.span>
+        <motion.span animate={{ scale: [1, 1.08, 1] }} transition={{ repeat: Infinity, duration: 1.4 }} className="text-6xl">🦉</motion.span>
         <div className="text-lg font-bold text-ink">词表加载中…</div>
       </div>
     )

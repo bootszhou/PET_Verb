@@ -2,7 +2,8 @@ import { create } from 'zustand'
 import { db } from '../db'
 import { loadVocab } from '../data/vocabLoader'
 import { computeBadges } from '../data/badges'
-import { emptyProgress, isDue, scheduleNext } from '../services/spacedRepetition'
+import { emptyProgress, scheduleNext } from '../services/spacedRepetition'
+import { tickNow } from '../services/clock'
 import type { UserProgress, Word } from '../types'
 import { useUserStore } from './userStore'
 
@@ -13,11 +14,11 @@ interface VocabState {
 
   init: () => Promise<void>
   progressOf: (wordId: string) => UserProgress | undefined
-  mark: (wordId: string, known: boolean) => Promise<void>
+  /** 记录一次作答：写间隔重复进度，返回新进度 */
+  mark: (wordId: string, known: boolean) => Promise<UserProgress>
+  /** 批量记录（听写等一次提交多词的场景），只落库一次 */
+  markMany: (answers: { wordId: string; known: boolean }[]) => Promise<void>
   toggleFavorite: (wordId: string) => Promise<void>
-  dueWords: () => Word[]
-  mistakeWords: () => Word[]
-  favoriteWords: () => Word[]
   wordsOfCategory: (category: string) => Word[]
   stats: () => { learned: number; mastered: number; total: number; topicsCleared: number }
 }
@@ -51,10 +52,8 @@ export const useVocabStore = create<VocabState>((set, get) => ({
     const progress: Record<string, UserProgress> = {}
     for (const p of all) progress[p.wordId] = p
     set({ words, progress, ready: true })
-    const topics = new Set(words.map((w) => w.category)).size
     const cleared = countClearedTopics(words, progress)
     void refreshBadges(progress, cleared)
-    void topics
   },
 
   progressOf: (wordId) => get().progress[wordId],
@@ -65,6 +64,25 @@ export const useVocabStore = create<VocabState>((set, get) => ({
     await db.progress.put(next)
     const progress = { ...get().progress, [wordId]: next }
     set({ progress })
+    // 答错时 nextReviewAt 就是「此刻」，而时钟每 30s 才走一格；
+    // 不推进的话这个词最多要等半分钟才出现在今日复习里。
+    tickNow()
+    const cleared = countClearedTopics(get().words, progress)
+    void refreshBadges(progress, cleared)
+    return next
+  },
+
+  markMany: async (answers) => {
+    if (!answers.length) return
+    const prevAll = get().progress
+    const patch: Record<string, UserProgress> = {}
+    for (const a of answers) {
+      patch[a.wordId] = scheduleNext(prevAll[a.wordId] ?? emptyProgress(a.wordId), a.known)
+    }
+    await db.progress.bulkPut(Object.values(patch))
+    const progress = { ...prevAll, ...patch }
+    set({ progress })
+    tickNow()
     const cleared = countClearedTopics(get().words, progress)
     void refreshBadges(progress, cleared)
   },
@@ -74,25 +92,6 @@ export const useVocabStore = create<VocabState>((set, get) => ({
     const next = { ...prev, favorite: !prev.favorite }
     await db.progress.put(next)
     set({ progress: { ...get().progress, [wordId]: next } })
-  },
-
-  dueWords: () => {
-    const { words, progress } = get()
-    const now = Date.now()
-    return words.filter((w) => {
-      const p = progress[w.id]
-      return p ? isDue(p, now) : false
-    })
-  },
-
-  mistakeWords: () => {
-    const { words, progress } = get()
-    return words.filter((w) => (progress[w.id]?.mistakeCount ?? 0) > 0)
-  },
-
-  favoriteWords: () => {
-    const { words, progress } = get()
-    return words.filter((w) => progress[w.id]?.favorite)
   },
 
   wordsOfCategory: (category) => get().words.filter((w) => w.category === category),

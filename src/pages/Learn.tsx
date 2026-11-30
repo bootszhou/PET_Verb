@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import CoinBurst from '../components/CoinBurst'
@@ -14,6 +14,7 @@ type Phase = 'study' | 'done'
 
 export default function Learn() {
   const { category = '' } = useParams()
+  const name = decodeURIComponent(category)
   const navigate = useNavigate()
   const words = useVocabStore((s) => s.words)
   const wordsOfCategory = useVocabStore((s) => s.wordsOfCategory)
@@ -25,16 +26,16 @@ export default function Learn() {
 
   // 排序：没学过的优先，其次待复习，最后已掌握的
   const deck = useMemo<Word[]>(() => {
-    const list = wordsOfCategory(decodeURIComponent(category))
+    const list = wordsOfCategory(name)
     const rank = (w: Word): number => {
       const p = progressOf(w.id)
       if (!p || p.status === 'new') return 0
-      if (p.nextReviewAt !== undefined && p.nextReviewAt <= Date.now()) return 1
-      if (p.status === 'learning') return 2
+      if (p.status === 'learning') return 1
+      if (p.status === 'review') return 2
       return 3
     }
     return [...list].sort((a, b) => rank(a) - rank(b))
-  }, [wordsOfCategory, progressOf, category])
+  }, [wordsOfCategory, progressOf, name])
 
   // 整轮题目一次生成：每词 4 个词义选项（3 个同主题干扰项）
   const questions = useMemo(() => buildLearnQuestions(deck, words), [deck, words])
@@ -43,8 +44,8 @@ export default function Learn() {
   const [phase, setPhase] = useState<Phase>('study')
   const [picked, setPicked] = useState<number | null>(null)
   const [knownCount, setKnownCount] = useState(0)
+  const [coins, setCoins] = useState(0)
   const [burst, setBurst] = useState(0)
-  const coinsRef = useRef(0)
 
   const question = questions[index]
   const word = question?.word
@@ -65,10 +66,11 @@ export default function Learn() {
     setPicked(i)
     const known = i === question.correctIndex
     await mark(word.id, known)
-    void addLearn(1)
+    // 只有答对才算"学会一个新词"，答错进复习队列不占新学额度
     if (known) {
+      void addLearn(1)
       setKnownCount((k) => k + 1)
-      coinsRef.current += 2
+      setCoins((c) => c + 2)
       setBurst((b) => b + 1)
       void addCoins(2)
     }
@@ -83,32 +85,29 @@ export default function Learn() {
     }
   }
 
+  function restart() {
+    setIndex(0)
+    setPicked(null)
+    setKnownCount(0)
+    setCoins(0)
+    setPhase('study')
+  }
+
   if (phase === 'done') {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-5 text-center">
         <CoinBurst trigger={burst} />
         <Mascot size={96} mood="excited" bubble="太棒了！" />
-        <div className="title-lg">完成「{decodeURIComponent(category)}」学习 🎉</div>
+        <div className="title-lg">完成「{name}」学习 🎉</div>
         <div className="card flex w-full max-w-xs flex-col gap-2 p-5 text-left text-sm font-semibold">
           <div>🃏 本轮卡片：{deck.length} 张</div>
           <div>✅ 答对：{knownCount} 个</div>
           <div>❌ 答错：{deck.length - knownCount} 个（已加入复习）</div>
-          <div>🪙 本轮金币：+{coinsRef.current}</div>
+          <div>🪙 本轮金币：+{coins}</div>
         </div>
         <div className="flex gap-3">
           <button className="btn btn-ghost" onClick={() => navigate('/topics')}>返回主题</button>
-          <button
-            className="btn btn-candy"
-            onClick={() => {
-              setIndex(0)
-              setPicked(null)
-              setKnownCount(0)
-              coinsRef.current = 0
-              setPhase('study')
-            }}
-          >
-            再学一遍
-          </button>
+          <button className="btn btn-candy" onClick={restart}>再学一遍</button>
         </div>
       </div>
     )
@@ -121,7 +120,7 @@ export default function Learn() {
       <div className="flex items-center gap-3">
         <button className="btn btn-ghost !px-3 !py-2" onClick={() => navigate('/topics')}>←</button>
         <div className="flex-1">
-          <div className="font-bold">{decodeURIComponent(category)}</div>
+          <div className="font-bold">{name}</div>
           <div className="flex h-2.5 overflow-hidden rounded-full bg-candy-light">
             <div className="bg-candy transition-all" style={{ width: `${(index / questions.length) * 100}%` }} />
           </div>

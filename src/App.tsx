@@ -7,6 +7,7 @@ import Topics from './pages/Topics'
 import Learn from './pages/Learn'
 import Quiz from './pages/Quiz'
 import Spell from './pages/Spell'
+import Dictation from './pages/Dictation'
 import Review from './pages/Review'
 import Rewards from './pages/Rewards'
 import Profile from './pages/Profile'
@@ -75,6 +76,7 @@ export default function App() {
           <Route path="/learn/:category" element={<Learn />} />
           <Route path="/quiz" element={<Quiz />} />
           <Route path="/spell" element={<Spell />} />
+          <Route path="/dictation" element={<Dictation />} />
           <Route path="/review" element={<Review />} />
           <Route path="/rewards" element={<Rewards />} />
           <Route path="/profile" element={<Profile />} />

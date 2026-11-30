@@ -1,17 +1,39 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
+import CoinBurst from '../components/CoinBurst'
 import Mascot from '../components/Mascot'
 import ProgressRing from '../components/ProgressRing'
-import { useUserStore } from '../stores/userStore'
+import { useUserStore, chestReward, todayStr } from '../stores/userStore'
 import { useTaskStore } from '../stores/taskStore'
 import { useVocabStore } from '../stores/vocabStore'
 
 export default function Home() {
   const profile = useUserStore((s) => s.profile)
+  const chestDate = useUserStore((s) => s.chestDate)
+  const claimChest = useUserStore((s) => s.claimChest)
   const today = useTaskStore((s) => s.today)
   const stats = useVocabStore((s) => s.stats)
 
-  const learnedPct = stats().total ? Math.round((stats().learned / stats().total) * 100) : 0
+  const [chestOpen, setChestOpen] = useState(false)
+  const [chestGain, setChestGain] = useState(0)
+  const [burst, setBurst] = useState(0)
+
+  const chestTomorrow = chestReward(profile.streakDays, todayStr())
+  const chestClaimed = chestDate === todayStr()
+
+  async function openChest() {
+    if (chestClaimed) return
+    const reward = await claimChest()
+    if (reward > 0) {
+      setChestGain(reward)
+      setChestOpen(true)
+      setBurst((b) => b + 1)
+    }
+  }
+
+  const s = stats()
+  const learnedPct = s.total ? Math.round((s.learned / s.total) * 100) : 0
   const learnLeft = today ? Math.max(today.targetLearn - today.completedLearn, 0) : 0
   const reviewLeft = today ? Math.max(today.targetReview - today.completedReview, 0) : 0
   const hour = new Date().getHours()
@@ -70,30 +92,77 @@ export default function Home() {
       </motion.div>
 
       {/* 快捷入口 */}
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 gap-3">
         {[
           { to: '/topics', emoji: '📖', label: '主题学习', color: 'bg-mint-light' },
           { to: '/quiz', emoji: '🎯', label: '趣味测验', color: 'bg-sunny-light' },
           { to: '/spell', emoji: '✏️', label: '拼写挑战', color: 'bg-grape-light' },
+          { to: '/dictation', emoji: '📝', label: '听写模式', color: 'bg-bubbl-light' },
         ].map((c) => (
-          <Link key={c.to} to={c.to} className={`card flex flex-col items-center gap-1 p-4 ${c.color}`}>
+          <Link key={c.to} to={c.to} className={`card flex items-center gap-3 p-4 ${c.color}`}>
             <span className="text-3xl">{c.emoji}</span>
             <span className="text-sm font-bold">{c.label}</span>
           </Link>
         ))}
       </div>
 
+      {/* 每日宝箱 */}
+      <CoinBurst trigger={burst} />
+      <motion.button
+        whileTap={{ scale: chestClaimed ? 1 : 0.98 }}
+        data-testid="daily-chest"
+        onClick={() => void openChest()}
+        disabled={chestClaimed}
+        className={`card flex items-center gap-4 p-4 text-left ${
+          chestClaimed ? 'opacity-70' : 'bg-gradient-to-r from-sunny-light to-candy-light'
+        }`}
+      >
+        <motion.span
+          animate={chestClaimed ? {} : { rotate: [0, -10, 10, 0], scale: [1, 1.1, 1] }}
+          transition={{ repeat: Infinity, duration: 2.4 }}
+          className="text-4xl"
+        >
+          {chestClaimed ? '📭' : '🎁'}
+        </motion.span>
+        <span className="flex-1">
+          <span className="block font-bold">{chestClaimed ? '今日宝箱已领取' : '每日宝箱待领取'}</span>
+          <span className="block text-xs text-ink-soft">
+            {chestClaimed ? '明天再来开一个' : `最高 ${chestTomorrow} 🪙 · 连续打卡越多给得越多`}
+          </span>
+        </span>
+        {!chestClaimed && <span className="text-ink-soft">›</span>}
+      </motion.button>
+
+      {chestOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-6"
+          onClick={() => setChestOpen(false)}
+        >
+          <motion.div
+            initial={{ scale: 0.7, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            className="card flex w-full max-w-xs flex-col items-center gap-3 p-6 text-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="text-6xl">🪙</div>
+            <div className="title-md">宝箱开启！</div>
+            <div className="text-3xl font-extrabold text-candy-dark">+{chestGain} 金币</div>
+            <button className="btn btn-candy w-full" onClick={() => setChestOpen(false)}>收下</button>
+          </motion.div>
+        </div>
+      )}
+
       {/* 总进度 */}
       <div className="card flex items-center gap-4 p-5">
-        <ProgressRing value={stats().learned} total={stats().total} size={86} stroke={10}>
+        <ProgressRing value={s.learned} total={s.total} size={86} stroke={10}>
           <span className="text-sm font-extrabold">{learnedPct}%</span>
         </ProgressRing>
         <div className="flex-1">
           <div className="title-md">词汇总进度</div>
           <div className="mt-1 text-sm text-ink-soft">
-            已学 {stats().learned} / {stats().total} 词 · 已掌握 {stats().mastered} 词
+            已学 {s.learned} / {s.total} 词 · 已掌握 {s.mastered} 词
           </div>
-          <div className="mt-1 text-sm text-ink-soft">通关主题 {stats().topicsCleared} / 23 个</div>
+          <div className="mt-1 text-sm text-ink-soft">通关主题 {s.topicsCleared} / 23 个</div>
         </div>
       </div>
     </div>

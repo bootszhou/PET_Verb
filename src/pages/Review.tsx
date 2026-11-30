@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import CoinBurst from '../components/CoinBurst'
+import { useVocabActions } from '../hooks/useVocabActions'
 import { speak } from '../services/speech'
 import { useVocabStore } from '../stores/vocabStore'
 import { useTaskStore } from '../stores/taskStore'
@@ -16,9 +17,7 @@ const TABS: { id: Tab; emoji: string; label: string }[] = [
 ]
 
 export default function Review() {
-  const dueWords = useVocabStore((s) => s.dueWords)
-  const mistakeWords = useVocabStore((s) => s.mistakeWords)
-  const favoriteWords = useVocabStore((s) => s.favoriteWords)
+  const { dueWords, mistakeWords, favoriteWords } = useVocabActions()
   const mark = useVocabStore((s) => s.mark)
   const addReview = useTaskStore((s) => s.addReview)
   const addReviews = useUserStore((s) => s.addReviews)
@@ -29,11 +28,11 @@ export default function Review() {
   const [revealed, setRevealed] = useState(false)
   const [burst, setBurst] = useState(0)
 
-  // 直接从响应式数据派生（words/progress 变化时自动重算）
+  // 由 useVocabActions 派生：words/progress/当前时间变化时自动重算
   const lists: Record<Tab, Word[]> = {
-    due: dueWords(),
-    mistakes: mistakeWords(),
-    favorites: favoriteWords(),
+    due: dueWords,
+    mistakes: mistakeWords,
+    favorites: favoriteWords,
   }
 
   async function answer(word: Word, known: boolean) {

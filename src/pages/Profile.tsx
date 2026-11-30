@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Mascot from '../components/Mascot'
 import { db } from '../db'
+import { useVocabActions } from '../hooks/useVocabActions'
 import { useUserStore, AVATARS } from '../stores/userStore'
 import { useVocabStore } from '../stores/vocabStore'
 
@@ -14,6 +15,7 @@ export default function Profile() {
   const setAvatar = useUserStore((s) => s.setAvatar)
   const setDailyTargets = useUserStore((s) => s.setDailyTargets)
   const stats = useVocabStore((s) => s.stats)
+  const { mistakeCount, favoriteCount } = useVocabActions()
 
   const [name, setName] = useState(profile.nickname)
   const [confirmClear, setConfirmClear] = useState(false)
@@ -107,8 +109,8 @@ export default function Profile() {
           { label: '已掌握', value: s.mastered, emoji: '🌟' },
           { label: '总词汇量', value: s.total, emoji: '📖' },
           { label: '通关主题', value: s.topicsCleared, emoji: '🏅' },
-          { label: '错题数量', value: useVocabStore.getState().mistakeWords().length, emoji: '📝' },
-          { label: '收藏单词', value: useVocabStore.getState().favoriteWords().length, emoji: '❤️' },
+          { label: '错题数量', value: mistakeCount, emoji: '📝' },
+          { label: '收藏单词', value: favoriteCount, emoji: '❤️' },
         ].map((it) => (
           <div key={it.label} className="rounded-2xl bg-cream p-3">
             <div className="text-2xl">{it.emoji}</div>

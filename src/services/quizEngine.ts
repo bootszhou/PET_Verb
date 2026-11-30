@@ -63,6 +63,31 @@ export function buildLearnQuestions(deck: Word[], allWords: Word[]): QuizQuestio
   })
 }
 
+/**
+ * 生成配对局目标词，双重去重：
+ * 1) 同一词形（不区分大小写）只保留词表顺序的第一个词条——词库有 75 个
+ *    同词不同义词形（fall=落下/秋天、watch=手表/观看），不去重会让板上出现
+ *    两个 "watch"，既困扰孩子，也让「英文→词义」映射无法消歧
+ * 2) 入选词之间词义互不相同——否则两个相同中文都"正确"，判定歧义
+ */
+export function buildMatchRound(words: Word[], count = 10): Word[] {
+  const byForm = new Map<string, Word>()
+  for (const w of words) {
+    const form = w.english.trim().toLowerCase()
+    if (!byForm.has(form)) byForm.set(form, w)
+  }
+  const picked: Word[] = []
+  const seen = new Set<string>()
+  for (const w of shuffle([...byForm.values()])) {
+    const m = w.meaning.trim()
+    if (seen.has(m)) continue
+    seen.add(m)
+    picked.push(w)
+    if (picked.length === count) break
+  }
+  return picked
+}
+
 /** 答对连击加成：每 5 连击额外 +2 金币 */
 export function streakBonus(streak: number): number {
   return streak > 0 && streak % 5 === 0 ? 2 : 0

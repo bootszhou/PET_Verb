@@ -8,8 +8,13 @@ interface TaskState {
   ensureToday: () => Promise<DailyTask>
   addLearn: (n?: number) => Promise<void>
   addReview: (n?: number) => Promise<void>
+  /** 完成一次练习（测验 / 拼写 / 听写任一） */
+  setPracticeDone: () => Promise<void>
+  /** @deprecated 保留旧名以兼容既有调用 */
   setQuizDone: () => Promise<void>
 }
+
+const DAILY_BONUS = 20
 
 async function checkDone(t: DailyTask): Promise<DailyTask> {
   const done =
@@ -18,8 +23,7 @@ async function checkDone(t: DailyTask): Promise<DailyTask> {
     t.quizDone
   const updated = { ...t, isDone: done }
   if (done && !t.isDone) {
-    // 任务全部完成奖励 20 金币
-    await useUserStore.getState().addCoins(20)
+    await useUserStore.getState().addCoins(DAILY_BONUS)
     await useUserStore.getState().recordStudyToday()
   }
   return updated
@@ -55,6 +59,8 @@ export const useTaskStore = create<TaskState>((set, get) => ({
     const updated = await checkDone({ ...t, completedLearn: t.completedLearn + n })
     await db.tasks.put(updated)
     set({ today: updated })
+    // 学习动作本身也计入打卡（不必等三项全部达成）
+    await useUserStore.getState().recordStudyToday()
   },
 
   addReview: async (n = 1) => {
@@ -62,12 +68,22 @@ export const useTaskStore = create<TaskState>((set, get) => ({
     const updated = await checkDone({ ...t, completedReview: t.completedReview + n })
     await db.tasks.put(updated)
     set({ today: updated })
+    await useUserStore.getState().recordStudyToday()
   },
 
-  setQuizDone: async () => {
+  setPracticeDone: async () => {
     const t = get().today ?? (await get().ensureToday())
+    if (t.quizDone) {
+      await useUserStore.getState().recordStudyToday()
+      return
+    }
     const updated = await checkDone({ ...t, quizDone: true })
     await db.tasks.put(updated)
     set({ today: updated })
+    await useUserStore.getState().recordStudyToday()
+  },
+
+  setQuizDone: async () => {
+    await get().setPracticeDone()
   },
 }))

@@ -14,7 +14,7 @@
 - 主题色令牌（index.css）：`mint/mint-light`（对）、`candy/candy-light`（错）、`sunny/sunny-light`（选中高亮），卡片基类 `card`，按钮基类 `btn`
 - `Quiz.tsx` 现状：`MODES` 数组渲染菜单；`stage: 'menu'|'quiz'|'result'`；`start(m)` 用 `buildQuiz` 出题；`learnedWords` memo（已学 ≥4 用已学否则全词库）；结算 `coins/burst`、`setQuizDone`、`setQuizScore`（Math.max 语义）
 - 配对模式的词池规则不同：已学词 ≥10 用已学，否则全词库（由 Quiz 选池后传入 `buildMatchRound`）
-- 词库 293 组重复词义 —— 目标词必须按词义去重，否则两个相同中文都"正确"，判定歧义
+- 词库 293 组重复词义、75 个同词不同义词形 —— 目标词必须词形（保留词表首条）+ 词义双重去重，否则判定歧义且 E2E 映射失效（质量审查实测：不去重约 61% 的随机板卡死测试）
 - 英文按钮与中文按钮的配对键是同一个 `Word.id`（正确对共享 id）
 - 测试环境：先 `npm run build`，preview 服务 `npm run preview -- --port 4173 --strictPort`（后台），`node scripts/e2e-learn.mjs`；旧 preview 进程可能残留占用 4173，需先 taskkill
 - tsconfig 无 strict；`verbatimModuleSyntax: true` 要求 `import type`
@@ -30,7 +30,8 @@
 
 ```js
 // 8. 测验页「中英配对」模式：先故意错配验证可重试，再全部配对成功
-await page.goto(BASE + '/#/quiz', { waitUntil: 'networkidle0' })
+// 第 7 步已停在 /#/quiz 答题阶段，再次 goto 相同 URL 是空操作，必须刷新回到测验菜单
+await page.reload({ waitUntil: 'networkidle0' })
 await sleep(1500)
 check('配对模式菜单入口', await clickButton('中英配对'))
 await sleep(1000)
@@ -119,7 +120,16 @@ for (let i = 1; i < 10; i++) {
   await clickZhByMeaning(meaningOf.get(en))
   await sleep(400)
 }
-check('配对完成出现结算', await page.evaluate(() => document.body.innerText.includes('全部配对成功')))
+// 最后一对成功后组件 setTimeout(onDone, 600) 才切结算页，显式等待避免竞速
+let matchSettled = false
+try {
+  await page.waitForFunction(() => document.body.innerText.includes('全部配对成功'), { timeout: 5000 })
+  matchSettled = true
+} catch {
+  matchSettled = false
+}
+check('配对完成出现结算', matchSettled)
+check('配对计入今日测验任务', matchSettled && (await page.evaluate(() => document.body.innerText.includes('今日测验任务完成'))))
 ```
 
 说明：本流程在 fresh profile 下已学词只有 6 个（前序步骤产生）< 10，词池自动落到全词库，保证必然出满 10 对。
@@ -132,7 +142,7 @@ check('配对完成出现结算', await page.evaluate(() => document.body.innerT
 node scripts/e2e-learn.mjs
 ```
 
-预期：原 14 项全 ✅（含第 7 步测验出题），新增「配对模式菜单入口」「配对板出题 10 对」「错配后可重试」「配对完成出现结算」❌——RED 确认。
+预期：原 14 项全 ✅（含第 7 步测验出题），新增「配对模式菜单入口」「配对板出题 10 对」「错配后可重试」「配对完成出现结算」「配对计入今日测验任务」❌——RED 确认。
 
 - [ ] **Step 3: 提交**
 
@@ -157,13 +167,21 @@ Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
 
 ```ts
 /**
- * 生成配对局目标词：洗牌后按词义去重选取至多 count 个
- * （词义不唯一会让配对出现两个正确中文，判定歧义）
+ * 生成配对局目标词，双重去重：
+ * 1) 同一词形（不区分大小写）只保留词表顺序的第一个词条——词库有 75 个
+ *    同词不同义词形（fall=落下/秋天、watch=手表/观看），不去重会让板上出现
+ *    两个 "watch"，既困扰孩子，也让「英文→词义」映射无法消歧
+ * 2) 入选词之间词义互不相同——否则两个相同中文都"正确"，判定歧义
  */
 export function buildMatchRound(words: Word[], count = 10): Word[] {
+  const byForm = new Map<string, Word>()
+  for (const w of words) {
+    const form = w.english.trim().toLowerCase()
+    if (!byForm.has(form)) byForm.set(form, w)
+  }
   const picked: Word[] = []
   const seen = new Set<string>()
-  for (const w of shuffle(words)) {
+  for (const w of shuffle([...byForm.values()])) {
     const m = w.meaning.trim()
     if (seen.has(m)) continue
     seen.add(m)

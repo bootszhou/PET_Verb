@@ -1,14 +1,12 @@
 import { create } from 'zustand'
 import { db } from '../db'
+import { applyTheme, restoreTheme, THEME_COLORS } from '../services/theme'
 import type { UserProfile } from '../types'
 
 export const AVATARS = ['🦉', '🦊', '🐼', '🐱', '🐯', '🦁', '🐸', '🐰']
-export const THEME_COLORS = [
-  { id: 'candy', hex: '#FF8FA3', name: '樱花粉' },
-  { id: 'mint', hex: '#6FC7B7', name: '薄荷绿' },
-  { id: 'grape', hex: '#9A86F0', name: '葡萄紫' },
-  { id: 'bubbl', hex: '#74C0FC', name: '泡泡蓝' },
-]
+export { THEME_COLORS }
+
+const DEFAULT_THEME = THEME_COLORS[0].hex
 
 const DEFAULT_PROFILE: Omit<UserProfile, 'id'> = {
   nickname: '小学霸',
@@ -16,14 +14,55 @@ const DEFAULT_PROFILE: Omit<UserProfile, 'id'> = {
   coins: 0,
   streakDays: 0,
   unlockedBadges: [],
-  themeColor: '#FF8FA3',
+  themeColor: DEFAULT_THEME,
   dailyTargetLearn: 10,
   dailyTargetReview: 20,
+}
+
+const CHEST_KEY = 'pet.chestDate'
+
+/**
+ * profile 写入串行队列。
+ * 档案是「整条记录覆盖写」，而一次答题会同时触发 addCoins 与 recordStudyToday，
+ * 两者若并发读旧快照再各自 put，后写的会把先写的金币覆盖掉（lost update）。
+ * 所有档案写操作都排进同一条链，保证「读最新 → 改 → 写」不被打断。
+ */
+let profileQueue: Promise<unknown> = Promise.resolve()
+
+function enqueueProfile<T>(fn: () => Promise<T>): Promise<T> {
+  const next = profileQueue.then(fn, fn)
+  profileQueue = next.catch(() => undefined)
+  return next
 }
 
 function todayStr(): string {
   const d = new Date()
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+function yesterdayStr(): string {
+  const d = new Date(Date.now() - 86400000)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+function readChestDate(): string | null {
+  try {
+    return localStorage.getItem(CHEST_KEY)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 每日宝箱奖励：按「连续天数 + 当天日期」确定，同一天重复打开金额不变
+ * （避免刷新页面反复摇奖），区间 10~40 金币。
+ */
+export function chestReward(streakDays: number, date: string): number {
+  let h = 0
+  for (const ch of `${date}#${streakDays}`) h = (h * 31 + ch.charCodeAt(0)) % 9973
+  const base = 10 + (h % 16) // 10 ~ 25
+  const streakBonus = Math.min(streakDays, 7) * 2 // 0 ~ 14
+  return Math.min(base + streakBonus, 40)
 }
 
 interface UserState {
@@ -32,6 +71,7 @@ interface UserState {
   totalCoinsEarned: number
   bestQuizScore: number
   totalReviews: number
+  chestDate: string | null
 
   init: () => Promise<void>
   addCoins: (n: number) => Promise<void>
@@ -44,6 +84,7 @@ interface UserState {
   unlockBadges: (ids: string[]) => Promise<string[]>
   setQuizScore: (score: number) => Promise<void>
   addReviews: (n: number) => Promise<void>
+  claimChest: () => Promise<number>
 }
 
 export const useUserStore = create<UserState>((set, get) => ({
@@ -52,6 +93,7 @@ export const useUserStore = create<UserState>((set, get) => ({
   totalCoinsEarned: 0,
   bestQuizScore: 0,
   totalReviews: 0,
+  chestDate: null,
 
   init: async () => {
     let p = await db.profile.toCollection().first()
@@ -65,13 +107,21 @@ export const useUserStore = create<UserState>((set, get) => ({
       totalCoinsEarned: Number(localStorage.getItem('pet.totalCoinsEarned') ?? 0),
       bestQuizScore: Number(localStorage.getItem('pet.bestQuizScore') ?? 0),
       totalReviews: Number(localStorage.getItem('pet.totalReviews') ?? 0),
+      chestDate: readChestDate(),
     })
+    // 皮肤：优先 localStorage（更快），否则用档案里的主色
+    const hex = restoreTheme(p.themeColor || DEFAULT_THEME)
+    if (hex !== p.themeColor) {
+      const updated = { ...p, themeColor: hex }
+      await db.profile.put(updated)
+      set({ profile: updated })
+      p = updated
+    }
+
     // 启动时刷新连续天数（昨天没学则清零）
     const today = todayStr()
     if (p.lastStudyDate) {
-      const yesterday = new Date(Date.now() - 86400000)
-      const yStr = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`
-      if (p.lastStudyDate !== today && p.lastStudyDate !== yStr) {
+      if (p.lastStudyDate !== today && p.lastStudyDate !== yesterdayStr()) {
         const updated = { ...p, streakDays: 0 }
         await db.profile.put(updated)
         set({ profile: updated })
@@ -82,18 +132,21 @@ export const useUserStore = create<UserState>((set, get) => ({
   addCoins: async (n) => {
     const { profile } = get()
     const updated = { ...profile, coins: profile.coins + n }
-    await db.profile.put(updated)
+    // 先同步更新内存态，再把落库排进队列：UI 立刻看到金币变化，
+    // 且与 recordStudyToday 等并发写不会互相覆盖。
+    set({ profile: updated })
     const total = get().totalCoinsEarned + Math.max(n, 0)
     localStorage.setItem('pet.totalCoinsEarned', String(total))
-    set({ profile: updated, totalCoinsEarned: total })
+    set({ totalCoinsEarned: total })
+    await enqueueProfile(() => db.profile.put(updated))
   },
 
   spendCoins: (n) => {
     const { profile } = get()
     if (profile.coins < n) return false
     const updated = { ...profile, coins: profile.coins - n }
-    void db.profile.put(updated)
     set({ profile: updated })
+    void enqueueProfile(() => db.profile.put(updated))
     return true
   },
 
@@ -101,37 +154,35 @@ export const useUserStore = create<UserState>((set, get) => ({
     const { profile } = get()
     const today = todayStr()
     if (profile.lastStudyDate === today) return
-    const yesterday = new Date(Date.now() - 86400000)
-    const yStr = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`
-    const streak = profile.lastStudyDate === yStr ? profile.streakDays + 1 : 1
+    const streak = profile.lastStudyDate === yesterdayStr() ? profile.streakDays + 1 : 1
     const updated = { ...profile, streakDays: streak, lastStudyDate: today }
-    await db.profile.put(updated)
     set({ profile: updated })
+    await enqueueProfile(() => db.profile.put(updated))
   },
 
   setNickname: async (nickname) => {
     const updated = { ...get().profile, nickname }
-    await db.profile.put(updated)
     set({ profile: updated })
+    await enqueueProfile(() => db.profile.put(updated))
   },
 
   setAvatar: async (avatarId) => {
     const updated = { ...get().profile, avatarId }
-    await db.profile.put(updated)
     set({ profile: updated })
+    await enqueueProfile(() => db.profile.put(updated))
   },
 
   setThemeColor: async (themeColor) => {
     const updated = { ...get().profile, themeColor }
-    await db.profile.put(updated)
     set({ profile: updated })
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', themeColor)
+    await enqueueProfile(() => db.profile.put(updated))
+    applyTheme(themeColor)
   },
 
   setDailyTargets: async (learn, review) => {
     const updated = { ...get().profile, dailyTargetLearn: learn, dailyTargetReview: review }
-    await db.profile.put(updated)
     set({ profile: updated })
+    await enqueueProfile(() => db.profile.put(updated))
   },
 
   unlockBadges: async (ids) => {
@@ -139,8 +190,8 @@ export const useUserStore = create<UserState>((set, get) => ({
     const fresh = ids.filter((id) => !profile.unlockedBadges.includes(id))
     if (!fresh.length) return []
     const updated = { ...profile, unlockedBadges: [...profile.unlockedBadges, ...fresh] }
-    await db.profile.put(updated)
     set({ profile: updated })
+    await enqueueProfile(() => db.profile.put(updated))
     return fresh
   },
 
@@ -155,6 +206,21 @@ export const useUserStore = create<UserState>((set, get) => ({
     localStorage.setItem('pet.totalReviews', String(total))
     set({ totalReviews: total })
   },
+
+  /** 领取每日宝箱；今天已领过返回 0 */
+  claimChest: async () => {
+    const today = todayStr()
+    if (get().chestDate === today) return 0
+    const reward = chestReward(get().profile.streakDays, today)
+    try {
+      localStorage.setItem(CHEST_KEY, today)
+    } catch {
+      // localStorage 不可写时仍允许本次领取
+    }
+    set({ chestDate: today })
+    await get().addCoins(reward)
+    return reward
+  },
 }))
 
-export { todayStr }
+export { todayStr, yesterdayStr }
