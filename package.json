@@ -15,7 +15,8 @@
     "test:migrate": "node scripts/e2e-migrate.mjs",
     "test:daily": "node scripts/e2e-daily.mjs",
     "test:shortfall": "node scripts/e2e-shortfall.mjs",
-    "test": "npm run test:smoke && npm run test:e2e && npm run test:daily && npm run test:shortfall && npm run test:users && npm run test:migrate"
+    "test:stable": "node scripts/e2e-answer-stable.mjs",
+    "test": "npm run test:smoke && npm run test:e2e && npm run test:stable && npm run test:daily && npm run test:shortfall && npm run test:users && npm run test:migrate"
   },
   "dependencies": {
     "dexie": "^4.4.6",

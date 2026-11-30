@@ -13,6 +13,40 @@ function sameMeaning(a: Word, b: Word): boolean {
   return a.meaning.trim() === b.meaning.trim()
 }
 
+/** 由字符串生成稳定的 32 位种子 */
+function hashSeed(s: string): number {
+  let h = 2166136261
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return h >>> 0
+}
+
+/**
+ * 确定性洗牌：同一个 seed 永远得到同一个顺序。
+ * 学习页需要它——选项顺序必须对「同一个词」保持不变，
+ * 否则题目重算时正在作答的选项会整体换位，点中的正确项被判成错的。
+ */
+export function seededShuffle<T>(arr: T[], seed: string): T[] {
+  const a = [...arr]
+  let s = hashSeed(seed)
+  const next = (): number => {
+    // xorshift32
+    s ^= s << 13
+    s >>>= 0
+    s ^= s >>> 17
+    s ^= s << 5
+    s >>>= 0
+    return s / 4294967296
+  }
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(next() * (i + 1))
+    ;[a[i], a[j]] = [a[j], a[i]]
+  }
+  return a
+}
+
 /**
  * 生成测验题：从词库抽 count 个目标词，每个配 3 个干扰项
  * en2zh: 看英文选中文；zh2en: 看中文选英文；audio2en: 听发音选英文
@@ -36,6 +70,10 @@ export function buildQuiz(words: Word[], mode: QuizMode, count = 10): QuizQuesti
 /**
  * 生成主题学习题：deck 中每个词一题（保持 deck 顺序），
  * 干扰项优先同主题（deck 内）抽取，词义去重；不足 3 个时从全词库补足
+ *
+ * 选项顺序按「词 id」种子确定性打乱：同一个词的四个选项位置永远一致。
+ * 这样即便页面重算题目（答题会触发 progress 写入、deck 重新创建），
+ * 屏幕上正在显示的选项也不会换位。
  */
 export function buildLearnQuestions(deck: Word[], allWords: Word[]): QuizQuestion[] {
   return deck.map((word) => {
@@ -53,7 +91,7 @@ export function buildLearnQuestions(deck: Word[], allWords: Word[]): QuizQuestio
       picked.push(w)
       if (picked.length === 3) break
     }
-    const all = shuffle([word, ...picked])
+    const all = seededShuffle([word, ...picked], word.id)
     return {
       word,
       mode: 'en2zh',

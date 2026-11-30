@@ -8,7 +8,7 @@ import { useVocabStore } from '../stores/vocabStore'
 import { useTaskStore } from '../stores/taskStore'
 import { useUserStore } from '../stores/userStore'
 import { speak } from '../services/speech'
-import type { Word } from '../types'
+import type { QuizQuestion, Word } from '../types'
 
 type Phase = 'study' | 'done'
 
@@ -53,7 +53,18 @@ export default function Learn() {
   // 今日任务模式下只学今天分配的词，顺序即计划顺序
   const studyDeck = planMode ? planWords : deck
 
-  const questions = useMemo(() => buildLearnQuestions(studyDeck, words), [studyDeck, words])
+  // 题目批次换了吗？换主题、换今日计划才算换批次；答题本身不算。
+  const planKey = planMode
+    ? `${today?.date ?? ''}|${today?.topic ?? ''}|${today?.plan.join(',') ?? ''}`
+    : `free:${name}`
+
+  // 题目必须锁死在「批次」粒度上。
+  // 原因：buildLearnQuestions 会随机打乱选项顺序，而答题时会写 progress / today，
+  // 导致 deck、planWords 重新算出新数组。若 questions 跟着 useMemo 重算，
+  // 正在作答的这一题四个选项会整体换位，用户点中的正确项就被判成错的。
+  const [questions, setQuestions] = useState<QuizQuestion[]>(() =>
+    buildLearnQuestions(studyDeck, words),
+  )
 
   const [index, setIndex] = useState<number | null>(null)
   const [phase, setPhase] = useState<Phase>('study')
@@ -62,18 +73,19 @@ export default function Learn() {
   const [coins, setCoins] = useState(0)
   const [burst, setBurst] = useState(0)
 
-  // 题目批次换了（换主题 / 换了今日计划）就回到起点。
+  // 题目批次换了（换主题 / 换了今日计划）就重新出题并回到起点。
   // 用渲染期对齐而不是 effect，避免多跑一帧和 set-state-in-effect 告警。
-  const planKey = planMode
-    ? `${today?.date ?? ''}|${today?.topic ?? ''}|${today?.plan.join(',') ?? ''}`
-    : `free:${name}`
   const [alignKey, setAlignKey] = useState(planKey)
   // 起始题号在换批次的那一刻定下来：今日任务模式从中断处接着学。
   // 之后 done 会随着答题增长，但起点不能再跟着动，否则题会自己往前跳。
-  const [startAt, setStartAt] = useState(() => (planMode ? Math.min(today?.done.length ?? 0, Math.max(questions.length - 1, 0)) : 0))
+  const [startAt, setStartAt] = useState(() =>
+    planMode ? Math.min(today?.done.length ?? 0, Math.max(questions.length - 1, 0)) : 0,
+  )
   if (alignKey !== planKey) {
+    const fresh = buildLearnQuestions(studyDeck, words)
     setAlignKey(planKey)
-    setStartAt(planMode ? Math.min(today?.done.length ?? 0, Math.max(questions.length - 1, 0)) : 0)
+    setQuestions(fresh)
+    setStartAt(planMode ? Math.min(today?.done.length ?? 0, Math.max(fresh.length - 1, 0)) : 0)
     setIndex(null)
     setPicked(null)
     setPhase('study')
